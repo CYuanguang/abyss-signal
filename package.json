@@ -1,0 +1,14 @@
+{
+  "name": "orbital-atlas",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "太阳系交互星图与 JPL 星历校验",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node scripts/server.mjs",
+    "check": "node scripts/ephemeris.mjs check"
+  }
+}

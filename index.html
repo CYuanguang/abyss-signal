@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#0c0e10" />
+    <meta
+      name="description"
+      content="交互式三维太阳系。按 JPL 星历探索太阳和八大行星，比较行星尺度与物理参数，并复核轨道插值精度。"
+    />
+    <title>太阳系观测台 · Orbital Atlas</title>
+    <link rel="icon" href="./assets/orbital.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="#overview" aria-label="Orbital Atlas 轨道总览"
+        ><img src="./assets/orbital.svg" alt="" /><span
+          >ORBITAL<span class="brand-light">ATLAS</span></span
+        ></a
+      >
+      <nav class="main-nav" aria-label="主导航">
+        <button data-mode="overview" class="active"><i data-icon="orbit"></i>轨道总览</button>
+        <button data-mode="compare"><i data-icon="compare"></i>天体比较</button>
+        <button data-mode="evolution"><i data-icon="sun"></i>太阳演化</button>
+        <button data-mode="accuracy"><i data-icon="pulse"></i>精度校验</button>
+      </nav>
+      <div class="system-status">
+        <span class="lamp"></span><span id="system-status">正在载入星历</span>
+      </div>
+      <button
+        id="help"
+        class="icon-button help-button"
+        title="操作与来源说明"
+        aria-label="操作与来源说明"
+      >
+        <i data-icon="info"></i>
+      </button>
+    </header>
+    <main class="workspace">
+      <section class="page-heading">
+        <div>
+          <div class="kicker"><span></span><span id="eyebrow">SOLAR SYSTEM EXPLORER</span></div>
+          <h1 id="page-title">太阳系观测台</h1>
+        </div>
+        <div class="epoch-control">
+          <label for="epoch"
+            ><i data-icon="calendar"></i><span>观测时间 <small>TDB</small></span></label
+          >
+          <div class="date-field">
+            <span id="date-label">2026-12-02 00:00</span><i data-icon="chevronDown"></i
+            ><input
+              id="epoch"
+              type="datetime-local"
+              step="60"
+              aria-label="观测日期与时间（TDB）"
+              value="2026-12-02T00:00"
+            />
+          </div>
+        </div>
+      </section>
+      <div id="explorer">
+        <div class="deck">
+          <aside class="catalog panel">
+            <div class="panel-head">
+              <h2><i data-icon="layers"></i>天体目录</h2>
+              <span class="count" id="body-count">09</span>
+            </div>
+            <div class="search">
+              <i data-icon="search"></i
+              ><input
+                id="body-search"
+                type="search"
+                placeholder="搜索天体"
+                autocomplete="off"
+                aria-label="搜索天体"
+              /><kbd>/</kbd>
+            </div>
+            <div class="body-list" id="body-list" aria-label="选择天体"></div>
+          </aside>
+          <section class="viewport panel" id="viewport" aria-label="三维轨道视图">
+            <div id="scene"></div>
+            <div class="view-head">
+              <div class="view-id">
+                <span class="light-dot"></span><strong id="view-name">轨道视图</strong>
+              </div>
+              <div class="segments" id="scale-controls">
+                <button data-scale="observation" class="on">观测视图</button
+                ><button data-scale="true">真实比例</button>
+              </div>
+              <button id="back-overview" class="small-button" hidden>
+                <i data-icon="back"></i>返回总览
+              </button>
+            </div>
+            <div id="focus-controls" class="focus-controls" hidden>
+              <button data-pole="north">北极</button><button data-pole="south">南极</button
+              ><button id="grid-toggle" aria-pressed="false">经纬网</button
+              ><button id="light-toggle" aria-pressed="false">标准光照</button>
+            </div>
+            <div class="scene-tools">
+              <button id="zoom-in" aria-label="放大" title="放大"><i data-icon="plus"></i></button
+              ><button id="zoom-out" aria-label="缩小" title="缩小">
+                <i data-icon="minus"></i></button
+              ><button id="reset-view" aria-label="重置视角" title="重置视角">
+                <i data-icon="target"></i></button
+              ><button id="fullscreen" aria-label="展开视窗" title="展开视窗">
+                <i data-icon="expand"></i>
+              </button>
+            </div>
+            <div class="view-foot">
+              <div class="coordinates">
+                <span class="axis-glyph" aria-hidden="true">⌖</span
+                ><span id="frame-label">日心黄道坐标系 <b>J2000.0</b></span>
+              </div>
+              <button class="layers-button" id="layer-menu" aria-expanded="false" title="图层设置">
+                <i data-icon="sliders"></i><span>图层</span>
+              </button>
+            </div>
+            <div id="layers" class="layer-pop" hidden>
+              <label><input id="orbits" type="checkbox" checked />瞬时密切轨道</label
+              ><label><input id="labels" type="checkbox" checked />天体标注</label>
+            </div>
+            <div class="scene-message" id="scene-message" role="status">正在载入星图…</div>
+          </section>
+          <aside class="profile panel" id="profile" aria-label="天体档案"></aside>
+        </div>
+        <section class="timeline panel" aria-label="星历时间轴">
+          <div class="timeline-actions">
+            <h2><i data-icon="clock"></i>时间控制</h2>
+            <div class="play-controls">
+              <button id="day-back" title="前一天" aria-label="前一天">
+                <i data-icon="skipBack"></i></button
+              ><button id="play" class="play" title="播放" aria-label="播放">
+                <i data-icon="play"></i></button
+              ><button id="day-next" title="后一天" aria-label="后一天">
+                <i data-icon="skipNext"></i></button
+              ><select id="speed" title="每秒推进的模拟天数" aria-label="播放速度">
+                <option value="1">1 天/秒</option>
+                <option value="5" selected>5 天/秒</option>
+                <option value="20">20 天/秒</option>
+              </select>
+            </div>
+          </div>
+          <div class="time-scrub">
+            <div class="scrub-head">
+              <span>星历时间轴</span><output id="timeline-date">2026-12-02</output>
+            </div>
+            <div class="track">
+              <div class="ruler"></div>
+              <input
+                id="timeline"
+                type="range"
+                aria-label="拖动星历时间轴"
+                min="0"
+                max="1051200"
+                step="1"
+                value="482400"
+              />
+            </div>
+            <div class="ticks">
+              <span>2026.01</span><span>2026.07</span><span>2027.01</span><span>2027.07</span
+              ><span>2028.01</span>
+            </div>
+          </div>
+        </section>
+      </div>
+      <section id="compare-pane" hidden></section>
+      <section id="evolution-pane" hidden></section>
+      <section id="accuracy-pane" hidden></section>
+      <footer>
+        <span
+          ><span class="footer-marker"></span>星历来源
+          <a href="https://ssd.jpl.nasa.gov/horizons/" target="_blank" rel="noreferrer"
+            >NASA / JPL Horizons <i data-icon="external"></i></a></span
+        ><span id="footer-note">观测视图 · 轨道距离压缩，天体尺寸放大</span>
+      </footer>
+      <div id="notice" class="toast" role="status" hidden></div>
+    </main>
+    <dialog id="details">
+      <div class="dialog-head">
+        <h2 id="dialog-title"></h2>
+        <button id="close-dialog" class="icon-button" aria-label="关闭">
+          <i data-icon="x"></i>
+        </button>
+      </div>
+      <div id="dialog-body"></div>
+    </dialog>
+    <script type="module" src="./src/app.js"></script>
+  </body>
+</html>
