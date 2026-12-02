@@ -71,7 +71,7 @@ export const solarStages = [
     id:'cool-white-dwarf', name:'冷却白矮星', en:'Cool white dwarf', kind:'冷却模型',
     age:'冷却约 89 亿年', ageNote:'取同一冷却序列的第 209 行。给定冷却时间取决于遗骸质量、包层成分和结晶过程。',
     radiusSolar:0.01291, radiusLabel:'约 0.013 R☉', temperatureK:4005, temperatureLabel:'约 4,000 K', massSolar:0.55,
-    description:'白矮星越来越暗，核心的碳氧离子逐渐结晶。结晶释放的潜热减慢降温，这个样本中约 98% 的质量已结晶。',
+    description:'白矮星逐渐变暗，致密区的碳氧离子开始结晶。结晶释放的潜热会延缓冷却，已结晶质量占比随所选时刻更新。',
     energy:'余热与结晶释热', core:'电子简并压继续平衡自引力。这一阶段的中心压强仍约 1.3 × 10²² Pa，温度降低对半径的影响已很小。',
     sourceIds:['cooling','sequence'],
   },

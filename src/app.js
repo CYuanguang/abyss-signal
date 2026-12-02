@@ -2,7 +2,24 @@ import { bodies, bodyById, metrics, sources } from '../data/bodies.js';
 import { loadEphemeris, stateAt, auKm, limits } from '../data/ephemeris.js';
 import { createSpace } from './space.js';
 import { icon, fillIcons } from './icons.js';
-import { showEvolution, stopEvolution } from './evolution.js';
+let evolutionModule;
+let evolutionRequest;
+
+async function renderEvolution() {
+  const pane = document.querySelector('#evolution-pane');
+  try {
+    if (!evolutionModule) {
+      pane.textContent = '正在载入恒星模型…';
+      evolutionRequest ??= import('./evolution.js');
+      evolutionModule = await evolutionRequest;
+    }
+    if (state.mode === 'evolution') evolutionModule.showEvolution(pane);
+  } catch (error) {
+    evolutionRequest = undefined;
+    pane.textContent = '恒星模型载入失败。请刷新页面重试。';
+    console.error(error);
+  }
+}
 
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
@@ -248,7 +265,7 @@ function selectBody(id) {
 function changeMode(mode, writeHash = true) {
   if (!['overview', 'focus', 'compare', 'accuracy', 'evolution'].includes(mode)) return;
   if (!['focus', 'overview'].includes(mode)) pause();
-  if (mode !== 'evolution') stopEvolution();
+  if (mode !== 'evolution') evolutionModule?.stopEvolution();
   state.mode = mode;
   if (writeHash) {
     const hash = '#' + (mode === 'focus' ? 'body/' + state.selected : mode);
@@ -297,7 +314,7 @@ function changeMode(mode, writeHash = true) {
   }
   if (mode === 'compare') buildCompare();
   if (mode === 'accuracy') buildAccuracy();
-  if (mode === 'evolution') showEvolution($('#evolution-pane'));
+  if (mode === 'evolution') void renderEvolution();
   updateFooter();
   syncScene();
 }

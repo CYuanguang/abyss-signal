@@ -167,13 +167,14 @@ export function createStellarDiagram(container) {
   const reduced=matchMedia('(prefers-reduced-motion: reduce)'),abort=new AbortController();
   let current='main-sequence',stage={},width=0,height=0,pixelRatio=1,disposed=false;
   let yaw=.41,pitch=.30,drag=null,moved=false,raf=0,fade=null,still=null,prevImage=null,skin=null;
+  let sample=null, surfaceTile=null, surfaceKey='';
   const nebulaTile=nebula(370);
   const raw=new Image();
   raw.onload=()=>{
     if(disposed)return;
     const buf=makeCanvas();buf.width=raw.naturalWidth;buf.height=raw.naturalHeight;
     const g=buf.getContext('2d',{willReadFrequently:true});g.drawImage(raw,0,0);
-    skin=g.getImageData(0,0,buf.width,buf.height);if(current==='main-sequence'){still=null;request();}
+    skin=g.getImageData(0,0,buf.width,buf.height);if(current==='main-sequence'){surfaceKey='';still=null;request();}
   };
   raw.src=new URL('../assets/maps/sun-low.jpg',import.meta.url).href;
   function request(){if(!raf&&!disposed)raf=requestAnimationFrame(render);}
@@ -190,7 +191,10 @@ export function createStellarDiagram(container) {
     const stageCanvas=makeCanvas();stageCanvas.width=canvas.width;stageCanvas.height=canvas.height;
     const g=stageCanvas.getContext('2d');g.scale(pixelRatio,pixelRatio);
     stars(g,w,h);
-    const r0=Math.min(w*(mini?.273:.253),h*.375),r=r0*m.size;
+    const r0=Math.min(w*(mini?.273:.253),h*.375);
+    const modelRadius=sample?.radiusSolar;
+    const size=modelRadius>0?clamp(.83+.083*Math.log10(modelRadius),.62,1.04):m.size;
+    const r=r0*size;
     const cx=(mini?.370:.398)*w,cy=h*.505;
     const basis=frame(yaw,pitch);
     const font=(mini?'10.5':'12')+'px "Microsoft YaHei", system-ui, sans-serif';
@@ -208,9 +212,10 @@ export function createStellarDiagram(container) {
         corona.addColorStop(0,rgba(m.tint,.42));corona.addColorStop(.24,rgba(m.tint,m.dwarf?.17:.25));corona.addColorStop(.61,rgba(m.tint,.065));corona.addColorStop(1,rgba(m.tint,0));
         g.fillStyle=corona;g.fillRect(cx-1.5*r,cy-1.5*r,3*r,3*r);
       }
-      const n=clamp(Math.round(2*r*pixelRatio),120,drag?212:500);
-      const disk=makeDisk(current,m,basis,n,skin);
-      g.drawImage(disk,cx-r,cy-r,2*r,2*r);
+      const n=clamp(Math.round(2*r0*pixelRatio),120,drag?212:500);
+      const key=[current,n,yaw,pitch].join('/');
+      if(key!==surfaceKey){surfaceTile=makeDisk(current,m,basis,n,skin);surfaceKey=key;}
+      g.drawImage(surfaceTile,cx-r,cy-r,2*r,2*r);
     }
     const xLegend=w*(mini?.704:.717);
     const labels=m.nebula?[['电离气体包层',.77],['裸露的热核心',.02]]:m.labels;
@@ -246,10 +251,12 @@ export function createStellarDiagram(container) {
       else {prevImage=null;fade=null;}
     }
   }
-  function update(next,index) {
+  function update(next,index,reading=null) {
     if(disposed)return;
     const id=next?.id in stages?next.id:Object.keys(stages)[index]||'main-sequence';
     stage=next||{};
+    if(sample?.radiusSolar!==reading?.radiusSolar)still=null;
+    sample=reading;
     const m=stages[id];
     canvas.setAttribute('aria-label',(stage.name||'恒星阶段')+'。'+(m.nebula?'包层向外喷出，中心留下热遗骸。':m.labels.map(([name])=>name).reverse().join('、')+'。左右上下方向键可调整剖面角度。')+' 图示尺寸不按比例。');
     if(current!==id){
