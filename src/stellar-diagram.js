@@ -98,6 +98,7 @@ function makeDisk(id,m,section,n,texture) {
           const shade=(dark ? .14+.12*depth : .74+.24*depth)*(.98+.02*grain);
           const rim=Math.exp(-(1-Math.sqrt(rr))*.9/.016);
           a=tint[0]*shade+rim*(dark?20:25);b=tint[1]*shade+rim*(dark?25:25);c=tint[2]*shade+rim*(dark?34:22);
+          if(id==='white-dwarf'){a+=52*depth**1.8;b+=29*depth**1.8;}
         }else if(texture && id==='main-sequence'){
           const lu=(1.5-Math.atan2(z,x)/TAU)%1,lv=.5-Math.asin(clamp(y,-1,1))/PI;
           const ti=(Math.floor(lv*(texture.height-1))*texture.width+Math.floor(lu*texture.width))*4;
@@ -121,14 +122,15 @@ function nebula(n) {
     const dx=(x/n-.5)*2.35,dy=(y/n-.50)*2.35;
     const u=.946*dx-.325*dy,v=.325*dx+.946*dy;
     const r=Math.hypot(u,v*1.36),angle=Math.atan2(v*1.36,u);
-    const q=noise(4*u,4*v,1),fine=noise(28*u+3*q,28*v,1);
-    const warp=.09*Math.sin(3*angle)+.036*Math.sin(9*angle)+.10*(q-.5);
-    const rim=Math.exp(-(((r-.73-warp)/.115)**2));
-    const inner=Math.exp(-(((r-.48-warp*.5)/.18)**2));
-    const halo=Math.exp(-(((r-.90-warp)/.14)**2));
-    const strand=.58+.34*Math.cos(132*r+10*q+6*angle)**2+.15*fine;
-    const alpha=clamp((rim*.83+inner*.44+halo*.16)*strand*(.6+.55*q));
-    data[k]=30+rim*181+halo*35;data[k+1]=94+inner*102+rim*58;data[k+2]=139+inner*65-rim*42;data[k+3]=alpha*255;
+    const q=noise(4*u,4*v,1),curl=noise(9*u+q,9*v-q,2),fine=noise(39*u+2*q,39*v+2*curl,1);
+    const warp=.055*Math.sin(3*angle)+.020*Math.sin(9*angle)+.20*(q-.5)+.075*(curl-.5);
+    const rim=Math.exp(-(((r-.73-warp)/.122)**2));
+    const inner=Math.exp(-(((r-.48-warp*.58)/.20)**2));
+    const halo=Math.exp(-(((r-.90-warp)/.15)**2));
+    const ridges=(1-Math.abs(2*fine-1))**2;
+    const strand=.35+.24*Math.cos(77*r+14*q+8*curl+3*angle)**2+.56*ridges;
+    const alpha=clamp((rim*.96+inner*.55+halo*.21)*strand*(.48+.88*q));
+    data[k]=24+rim*193+halo*26;data[k+1]=104+inner*106+rim*62;data[k+2]=142+inner*71-rim*44;data[k+3]=alpha*255;
   }
   ctx.putImageData(img,0,0);return tile;
 }
