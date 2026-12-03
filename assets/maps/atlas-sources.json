@@ -1,0 +1,114 @@
+{
+  "mercury": {
+    "source": "https://upload.wikimedia.org/wikipedia/commons/0/04/Mercury_-_complete_mono_basemap_2500mpp_equirectangular.png",
+    "native": [
+      5760,
+      2880
+    ],
+    "packaged": [
+      5760,
+      2880
+    ],
+    "nativeJpegCopied": false,
+    "bytes": 11919225,
+    "sha256": "c9109c93045a69f6fe122efaf2bdb382805e1092c51fa2777bcbe0607e006f28"
+  },
+  "venus": {
+    "source": "https://www.solarsystemscope.com/textures/download/4k_venus_atmosphere.jpg",
+    "native": [
+      4096,
+      2048
+    ],
+    "packaged": [
+      4096,
+      2048
+    ],
+    "nativeJpegCopied": true,
+    "bytes": 1546146,
+    "sha256": "a14aeba3c6ad7a56f989bb32008dec548077aeded420495b34df98f2dc14ba91"
+  },
+  "venus-surface": {
+    "source": "https://www.solarsystemscope.com/textures/download/8k_venus_surface.jpg",
+    "native": [
+      8192,
+      4096
+    ],
+    "packaged": [
+      8192,
+      4096
+    ],
+    "nativeJpegCopied": true,
+    "bytes": 12523129,
+    "sha256": "9bc21a50577ed8ac734cda91058724c7a741c19427aa276224ce349351432c5b"
+  },
+  "mars": {
+    "source": "https://www.solarsystemscope.com/textures/download/8k_mars.jpg",
+    "native": [
+      8192,
+      4096
+    ],
+    "packaged": [
+      8192,
+      4096
+    ],
+    "nativeJpegCopied": true,
+    "bytes": 8396951,
+    "sha256": "4cc52149924abc6ae507d63032f994e1d42a55cb82c09e002d1a567ff66c23ee"
+  },
+  "jupiter": {
+    "source": "https://cdn.esahubble.org/archives/images/large/heic1914b.jpg",
+    "native": [
+      7200,
+      3196
+    ],
+    "packaged": [
+      7200,
+      3600
+    ],
+    "nativeJpegCopied": false,
+    "bytes": 11155603,
+    "sha256": "bc0c4c5341d2a94e4ed4b1b32754dd87082566706a630f91a753e64a724448a0"
+  },
+  "saturn": {
+    "source": "https://www.solarsystemscope.com/textures/download/8k_saturn.jpg",
+    "native": [
+      4096,
+      2048
+    ],
+    "packaged": [
+      4096,
+      2048
+    ],
+    "nativeJpegCopied": true,
+    "bytes": 1098204,
+    "sha256": "0d39a4a490c87c3edabe00a3881a29bb3418364178c79c534fe0986e97e09853"
+  },
+  "uranus": {
+    "source": "https://www.solarsystemscope.com/textures/download/2k_uranus.jpg",
+    "native": [
+      2048,
+      1024
+    ],
+    "packaged": [
+      2048,
+      1024
+    ],
+    "nativeJpegCopied": true,
+    "bytes": 77751,
+    "sha256": "d15239d46f82d3ea13d2b260b5b29b2a382f42f2916dae0694d0387b1204a09d"
+  },
+  "neptune": {
+    "source": "https://www.solarsystemscope.com/textures/download/2k_neptune.jpg",
+    "native": [
+      2048,
+      1024
+    ],
+    "packaged": [
+      2048,
+      1024
+    ],
+    "nativeJpegCopied": true,
+    "bytes": 241580,
+    "sha256": "cb42ea82709741d28b0af44d8b283cbc6dbd0c521a7f0e1e1e010ade00977df6"
+  }
+}

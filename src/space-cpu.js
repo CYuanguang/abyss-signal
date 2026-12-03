@@ -1,15 +1,21 @@
 import { Vector3 } from './vendor/three.module.min.js';
+import { earthPixel, prepareEarth } from './earth-surface.js';
+import { sampleSunSurface } from './sun-surface.js';
 import { hues, ids, TAU, clamp } from './space-math.js';
 
 // Orthographic ray/sphere and ray/ring intersections, used if WebGL2 is unavailable.
 export function createSoftware(atlases,invalidate) {
+  let earthRequested=false;
   const cache=new Map(), pending=new Set(), failed=new Set(), tile=document.createElement('canvas');
+  let largeBytes=0;
   const tileCtx=tile.getContext('2d');
   let live=true;
   const defaults=hues.map(hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)));
   function lookup(url) {
     if(!url||failed.has(url)) return null;
-    if(cache.has(url)) return cache.get(url);
+    if(cache.has(url)) {
+      const hit=cache.get(url);cache.delete(url);cache.set(url,hit);return hit;
+    }
     if(!pending.has(url)) {
       pending.add(url);
       const img=new Image();
@@ -19,30 +25,44 @@ export function createSoftware(atlases,invalidate) {
         c.width=Math.min(4096,img.naturalWidth); c.height=Math.max(1,Math.round(c.width*img.naturalHeight/img.naturalWidth));
         const ctx=c.getContext('2d',{willReadFrequently:true});
         ctx.drawImage(img,0,0,c.width,c.height);
-        cache.set(url,ctx.getImageData(0,0,c.width,c.height));invalidate();
+        const map=ctx.getImageData(0,0,c.width,c.height);
+        cache.set(url,map);
+        if(map.width>1536 && map.height>256) largeBytes+=map.data.byteLength;
+        for(const [key,old] of cache) {
+          if(largeBytes<=72*1024**2) break;
+          if(key!==url && old.width>1536 && old.height>256) {
+            largeBytes-=old.data.byteLength;cache.delete(key);
+          }
+        }
+        invalidate();
       };
-      img.onerror=()=>{pending.delete(url);failed.add(url);};img.src=url;
+      img.onerror=()=>{pending.delete(url);failed.add(url);invalidate();};img.src=url;
     }
     return null;
   }
   function draw(ctx,item,camera,view) {
     if(item.r < .3) return;
-    const id=ids[item.i],saturn=id==='saturn',solar=id==='sun',body=atlases[id];
-    const source=body.texture || {}, wanted=item.r*6.3;
-    const level=wanted>1150?'high':wanted>465?'medium':'low';
-    const map=lookup(source[level])||lookup(source.low);
+    const id=ids[item.i],saturn=id==='saturn',jupiter=id==='jupiter',solar=id==='sun',body=atlases[id];
+    const source=(item.useSurface?body.surfaceLayer || body.texture:body.texture) || {}, wanted=item.r*6.3;
+    const level=item.hd||wanted>1150?'high':wanted>465?'medium':'low';
+    const earth=id==='earth', procedural=solar||earth;
+    const map=procedural?null:lookup(source[level])||(level==='high'&&lookup(source.medium))||lookup(source.low);
+    if (earth && !earthRequested) {earthRequested=true;prepareEarth(invalidate);}
+    const rgb=[0,0,0];
     const rings=saturn?(lookup(body.ring?.[level==='low'?'low':'high'])||lookup(body.ring?.low)):null;
     const inner=body.ring?.innerRadiusRatio || 1.24,outer=body.ring?.outerRadiusRatio || 2.27;
     const factor=saturn?outer:1;
     const x=Math.max(view.x,Math.floor(item.x-item.r*factor-1)), y=Math.max(view.y,Math.floor(item.y-item.r*factor-1));
     const w=Math.min(view.x+view.w,Math.ceil(item.x+item.r*factor+1))-x, h=Math.min(view.y+view.h,Math.ceil(item.y+item.r*factor+1))-y;
     if(w<1||h<1) return;
-    const s=Math.min(2,Math.max(1,720/Math.max(w,h))), nw=Math.round(w*s), nh=Math.round(h*s);
+    const budget=item.preview?11000:item.exporting?600000:item.moving?46000:150000;
+    const s=procedural ? Math.min(1.5,Math.sqrt(budget/(w*h))) : item.hd ? Math.min(2, Math.sqrt(900000/(w*h))) : Math.min(2,Math.max(1,720/Math.max(w,h)));
+    const nw=Math.max(1,Math.round(w*s)), nh=Math.max(1,Math.round(h*s));
     tile.width=nw; tile.height=nh;
     const bitmap=tileCtx.createImageData(nw,nh), out=bitmap.data, q=item.frame.clone().invert();
     const relative=q.clone().multiply(camera.quaternion);
     const R=new Vector3(1,0,0).applyQuaternion(relative), U=new Vector3(0,1,0).applyQuaternion(relative), F=new Vector3(0,0,1).applyQuaternion(relative), L=item.light.clone().applyQuaternion(q);
-    const base=defaults[item.i], ambient=item.overview ? .46 : .22;
+    const base=defaults[item.i], ambient=item.overview ? .46 : item.closeDetail ? .30 : .22;
     const density=rr=> {
       if(rr<inner||rr>outer) return 0;
       const u=(rr-inner)/(outer-inner);
@@ -59,12 +79,19 @@ export function createSoftware(atlases,invalidate) {
           depth=Math.sqrt(1-d);
           const nx=xx+depth*F.x, ny=yy+depth*F.y, nz=zz+depth*F.z;
           const lon=(1.5-Math.atan2(nz,nx)/TAU)%1, lat=.5-Math.asin(clamp(ny,-1,1))/Math.PI;
-          const p=map?4*(Math.min(map.height-1,Math.floor(lat*map.height))*map.width+Math.floor(lon*map.width)):0;
+          const sampleLat=jupiter?clamp(lat,.062,.938):lat;
+          const p=map?4*(Math.min(map.height-1,Math.floor(sampleLat*map.height))*map.width+Math.floor(lon*map.width)):0;
           let shade=1;
           red=map?map.data[p]:base[0];green=map?map.data[p+1]:base[1];blue=map?map.data[p+2]:base[2];
-          if(solar) {
-            const k=clamp((.28*red+.55*green+.17*blue)/215,0,1);
-            red=239+16*k;green=106+126*k;blue=21+119*k;shade=.84+.16*depth;
+          if(jupiter&&map) {
+            const t=clamp(Math.min(lat,1-lat)/.062,0,1), w=t*t*(3-2*t);
+            const cap=lat<.5?[220,195,141]:[207,188,144];
+            red=cap[0]+(red-cap[0])*w;green=cap[1]+(green-cap[1])*w;blue=cap[2]+(blue-cap[2])*w;
+          }
+          if(procedural) {
+            if(solar) sampleSunSurface(nx,ny,nz,depth,item.motionSeconds,item.r,rgb);
+            else earthPixel(nx,ny,nz,L.x*nx+L.y*ny+L.z*nz,depth,item.motionSeconds*.019,rgb,item.showAtmosphere,ambient);
+            [red,green,blue]=rgb;
           } else {
             let shadow=1;
             if(saturn&&Math.abs(L.y)>.002) {
@@ -93,6 +120,8 @@ export function createSoftware(atlases,invalidate) {
       }
     }
     tileCtx.putImageData(bitmap,0,0);ctx.drawImage(tile,x,y,w,h);
+    const target=level==='high'?Math.min(4096,source.width):level==='medium'?source.mediumWidth:source.lowWidth;
+    return {width:map?.width||0,target,pending:pending.has(source[level])};
   }
   return {draw,dispose(){live=false;cache.clear();}};
 }

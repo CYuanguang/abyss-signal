@@ -24,6 +24,7 @@ const paths = {
   pause: '<path d="M7 5h3v14H7zm7 0h3v14h-3z"/>',
   external:
     '<path d="M13 4h7v7m0-7L10 14m-1-9H5a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-4"/>',
+  share: '<path d="M10 13a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-2 2m3 5a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l2-2"/>',
   x: '<path d="m6 6 12 12M6 18 18 6"/>',
   back: '<path d="m9 5-7 7 7 7m-7-7h19"/>',
   globe:

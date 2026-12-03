@@ -5,7 +5,7 @@ export const sources = {
   sun: 'https://nssdc.gsfc.nasa.gov/planetary/factsheet/sunfact.html',
   scope: 'https://www.solarsystemscope.com/textures/',
   mercury: 'https://commons.wikimedia.org/wiki/File:Mercury_-_complete_mono_basemap_2500mpp_equirectangular.png',
-  earth: 'https://sos.noaa.gov/catalog/datasets/blue-marble/',
+  earth: 'https://science.nasa.gov/earth/earth-observatory/the-blue-marble-true-color-global-imagery-at-1km-resolution/',
   jupiter: 'https://esahubble.org/images/heic1914b/',
   license: 'https://creativecommons.org/licenses/by/4.0/',
 };
@@ -50,21 +50,16 @@ const scopeCredit = 'Solar System Scope / INOVE · CC BY 4.0';
 const scopeBand = 'RGB 外观重建，原作者未列逐滤镜波段';
 const globalMap = '全球等距圆柱投影';
 const mapInfo = {
-  sun: { width:4096, kind:'日面示意', band:'RGB 艺术模拟', coverage:'全日面球壳',
-    note:'纹理用于表现日面颗粒感，太阳黑子的位置和活动程度不随观测日期更新。' },
   mercury: { width:5760, source:sources.mercury, kind:'实测影像拼接', band:'MDIS 单色形貌观测（约 750 nm）', coverage:globalMap,
     credit:'NASA / Johns Hopkins University Applied Physics Laboratory / Carnegie Institution of Washington',
     note:'来自 MESSENGER 形貌镶嵌图。斜射光留下的坑壁阴影已记录在底图中，附加模型光照不会改变原始阴影。' },
   venus: { width:4096, kind:'云层外观重建', band:scopeBand, coverage:'全球云顶',
     note:'可见的是遮蔽地表的云层。对比度与色调为辨识云纹而增强。' },
-  earth: { width:4096, source:sources.earth, kind:'卫星观测合成', band:'MODIS 可见光，极区云层辅以热红外', coverage:'全球陆地、海洋、海冰与云层',
-    credit:'NASA/GSFC, Reto Stöckli 与 Robert Simmon；NOAA Science On a Sphere',
-    note:'Blue Marble 以 2001 年 6–9 月地表数据和多日云图合成。赤道附近每个纹理像素约 9.8 km；云层为历史合成影像。' },
   mars: { width:8192, kind:'地貌外观重建', band:scopeBand, coverage:globalMap,
     note:'原作者以 NASA 地形和影像为基础调整颜色并填补缺口，文件像素数代表显示采样密度。' },
   jupiter: { width:7200, source:sources.jupiter, kind:'实测影像拼接', band:'Hubble WFC3 · 395 / 502 / 631 nm', coverage:'南纬约 80° 至北纬约 80°',
     credit:'NASA, ESA, A. Simon (Goddard Space Flight Center), and M.H. Wong (University of California, Berkeley) · CC BY 4.0',
-    note:'OPAL 于 2019 年 6 月 27 日取得的云图。原图 7,200 × 3,196 像素，两端以深灰留出极区无数据范围。' },
+    note:'OPAL 于 2019 年 6 月 27 日取得的云图。原图 7,200 × 3,196 像素；渲染时用邻近高纬颜色渐变补足两极缺测区，以避免黑块。极点附近是示意，不是实拍。' },
   saturn: { width:4096, kind:'云层外观重建', band:scopeBand, coverage:'全球云顶；主环径向截面',
     note:'星环依径向亮度纹理绘制。光照与环影由模型计算，颜色和透明度用于表现分带。' },
   uranus: { width:2048, kind:'云层外观重建', band:scopeBand, coverage:'全球云顶',
@@ -83,14 +78,14 @@ export const bodies = catalog.map(([id, name, en, type, color, diameterKm, equat
     id, name, en, type, color, description:descriptions[id], diameterKm, equatorialRadiusKm,
     mass24, density, gravity, rotationDays, periodYears, tilt, temperature,
     physicalSource:id==='sun' ? sources.sun : sources.physical,
-    thumbnail:prefix+'thumb.webp',
-    texture:{
+    thumbnail:info ? prefix+'thumb.webp' : null,
+    texture:info ? {
       source:sources.scope, credit:scopeCredit, license:sources.license,
       ...info, height:info.width / 2,
       low:prefix+'low.jpg', medium:prefix+'medium.jpg', high:prefix+'high.jpg',
       lowWidth:512, mediumWidth:1536,
-      ...(['mercury', 'earth'].includes(id) ? { license:id==='mercury' ? sources.mercury : 'https://www.nasa.gov/nasa-brand-center/images-and-media/' } : {}),
-    },
+      ...(id==='mercury' ? {license:sources.mercury} : {}),
+    } : null,
   };
 });
 
@@ -100,4 +95,12 @@ bodyById.saturn.ring = {
   width:8192, height:4, source:sources.scope, credit:scopeCredit, license:sources.license,
   innerRadiusRatio:1.11, outerRadiusRatio:2.34,
   note:'沿内缘至外缘采样。原始 8,192 × 500 的径向图案按高度平均，生成带透明度的窄条贴图。',
+};
+
+bodyById.venus.surfaceLayer = {
+  width:8192, height:4096, lowWidth:512, mediumWidth:1536,
+  low:'./assets/maps/venus-surface-low.jpg', medium:'./assets/maps/venus-surface-medium.jpg', high:'./assets/maps/venus-surface-high.jpg',
+  source:sources.scope, license:sources.license, credit:scopeCredit,
+  kind:'地表外观重建', band:'雷达地貌示意着色，非可见光', coverage:globalMap,
+  note:'移除云层后展示的地貌纹理，经着色以辨识地形。雷达反射不等于岩石的真实颜色；本层不是光学照片。',
 };

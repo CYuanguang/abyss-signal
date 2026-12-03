@@ -1,3 +1,5 @@
+import { sampleSunSurface } from './sun-surface.js';
+
 const PI=Math.PI, TAU=2*PI;
 const clamp=(v,min=0,max=1)=>Math.max(min,Math.min(max,v));
 const ORANGE=[253,161,69], RED=[248,100,44], BLUE=[155,212,244];
@@ -39,10 +41,10 @@ function glow(ctx,x,y,r,c,amount) {
 
 // Parallel-ray orthographic intersections with a sphere and three exposed
 // section planes. Layer thicknesses have deliberately been expanded for visibility.
-function makeDisk(id,m,section,n,texture) {
+function makeDisk(id,m,section,n) {
   const out=makeCanvas();out.width=out.height=n;
   const ctx=out.getContext('2d'),img=ctx.createImageData(n,n),pixels=img.data,{R,U,F}=section;
-  const tint=m.tint, dwarf=m.dwarf, dark=m.dark;
+  const tint=m.tint, dwarf=m.dwarf, dark=m.dark, solarColor=[0,0,0];
   for(let py=0,k=0;py<n;py++) {
     const v=1-(py+.5)*2/n;
     for(let px=0;px<n;px++,k+=4) {
@@ -91,6 +93,9 @@ function makeDisk(id,m,section,n,texture) {
         }
         const seam=Math.min(Math.abs(x)+(axis===0?1:0),Math.abs(y)+(axis===1?1:0),Math.abs(z)+(axis===2?1:0));
         if(seam<.009){a*=1.10;b*=1.1;c*=1.10;}
+      }else if(id==='main-sequence'){
+        sampleSunSurface(x,y,z,depth,0,n*.5,solarColor);
+        [a,b,c]=solarColor;
       }else{
         const grain=noise(x*61,y*61,z*61),cells=noise(x*19,y*19,z*19),large=noise(x*5,y*5,z*5);
         const limb=.58+.42*Math.pow(depth,.60),scale=.81+.21*grain+.19*cells+.09*large;
@@ -99,11 +104,6 @@ function makeDisk(id,m,section,n,texture) {
           const rim=Math.exp(-(1-Math.sqrt(rr))*.9/.016);
           a=tint[0]*shade+rim*(dark?20:25);b=tint[1]*shade+rim*(dark?25:25);c=tint[2]*shade+rim*(dark?34:22);
           if(id==='white-dwarf'){a+=52*depth**1.8;b+=29*depth**1.8;}
-        }else if(texture && id==='main-sequence'){
-          const lu=(1.5-Math.atan2(z,x)/TAU)%1,lv=.5-Math.asin(clamp(y,-1,1))/PI;
-          const ti=(Math.floor(lv*(texture.height-1))*texture.width+Math.floor(lu*texture.width))*4;
-          const t=(texture.data[ti]*.29+texture.data[ti+1]*.56+texture.data[ti+2]*.15)/255;
-          a=(233+28*t)*limb;b=(121+108*t)*limb;c=(35+98*t)*limb;
         }else{
           const band=clamp((large-.42)*3), s=scale*(.91+.09*band)*limb;
           a=tint[0]*s; b=(tint[1]+36*cells)*s*s;c=(tint[2]+20*cells)*s*s;
@@ -166,17 +166,9 @@ export function createStellarDiagram(container) {
   container.append(canvas);
   const reduced=matchMedia('(prefers-reduced-motion: reduce)'),abort=new AbortController();
   let current='main-sequence',stage={},width=0,height=0,pixelRatio=1,disposed=false;
-  let yaw=.41,pitch=.30,drag=null,moved=false,raf=0,fade=null,still=null,prevImage=null,skin=null;
+  let yaw=.41,pitch=.30,drag=null,moved=false,raf=0,fade=null,still=null,prevImage=null;
   let sample=null, surfaceTile=null, surfaceKey='';
   const nebulaTile=nebula(370);
-  const raw=new Image();
-  raw.onload=()=>{
-    if(disposed)return;
-    const buf=makeCanvas();buf.width=raw.naturalWidth;buf.height=raw.naturalHeight;
-    const g=buf.getContext('2d',{willReadFrequently:true});g.drawImage(raw,0,0);
-    skin=g.getImageData(0,0,buf.width,buf.height);if(current==='main-sequence'){surfaceKey='';still=null;request();}
-  };
-  raw.src=new URL('../assets/maps/sun-low.jpg',import.meta.url).href;
   function request(){if(!raf&&!disposed)raf=requestAnimationFrame(render);}
   function resize(){
     const box=container.getBoundingClientRect();
@@ -214,7 +206,7 @@ export function createStellarDiagram(container) {
       }
       const n=clamp(Math.round(2*r0*pixelRatio),120,drag?212:500);
       const key=[current,n,yaw,pitch].join('/');
-      if(key!==surfaceKey){surfaceTile=makeDisk(current,m,basis,n,skin);surfaceKey=key;}
+      if(key!==surfaceKey){surfaceTile=makeDisk(current,m,basis,n);surfaceKey=key;}
       g.drawImage(surfaceTile,cx-r,cy-r,2*r,2*r);
     }
     const xLegend=w*(mini?.704:.717);
@@ -281,5 +273,5 @@ export function createStellarDiagram(container) {
     else orbit(({ArrowLeft:-8,ArrowRight:8})[e.key]||0,({ArrowUp:7,ArrowDown:-7})[e.key]||0);
   });
   const observer=new ResizeObserver(resize);observer.observe(container);resize();update({id:current},0);
-  return {update,destroy(){disposed=true;observer.disconnect();abort.abort();cancelAnimationFrame(raf);canvas.remove();still=prevImage=skin=null;}};
+  return {update,destroy(){disposed=true;observer.disconnect();abort.abort();cancelAnimationFrame(raf);canvas.remove();still=prevImage=surfaceTile=null;}};
 }

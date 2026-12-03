@@ -1881,3 +1881,72 @@ dialog::backdrop {
   margin: 7px 0;
   line-height: 1.8;
 }
+
+/* The date and observation permalink stay together at narrow widths. */
+.epoch-actions { display: flex; align-items: center; gap: 6px; }
+#share-view { flex: none; background: #171a1d; }
+#share-view:hover { background: #24292d; }
+#share-url {
+  display: block;
+  width: 100%;
+  margin-top: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #171a1d;
+  color: #e1e7ec;
+  font: 12px var(--mono);
+}
+@media (max-width: 375px) {
+  .page-heading { flex-wrap: wrap; row-gap: 9px; }
+  .epoch-control { display: flex; gap: 8px; }
+  .epoch-control label { margin-bottom: 0; }
+}
+
+.observation-actions { display: flex; gap: 4px; flex: none; }
+.observation-actions button { min-height: 32px; }
+.observation-actions #body-prev,
+.observation-actions #body-next { min-width: 32px; font-size: 19px; line-height: 1; }
+.observation-actions button[aria-pressed='true'] { background: #493026; color: #ffc09b; }
+.observation-actions button:disabled { opacity: .55; cursor: wait; }
+@media (max-width: 390px) {
+  .observation-actions button { padding-inline: 6px; }
+  .view-foot:has(.observation-actions:not([hidden])) .axis-glyph { display: none; }
+}
+
+.atlas-index { margin-top: 12px; border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
+.atlas-index summary { cursor: pointer; color: #ffb28a; }
+.atlas-index p { margin-block: 7px; }
+.atlas-index ul { margin: 0; padding: 0; list-style: none; }
+.atlas-index li { display: grid; grid-template-columns: minmax(3em, .7fr) minmax(8em, 1fr) minmax(5em, 1fr); gap: 7px; padding: 4px 0; border-top: 1px solid var(--line); }
+.atlas-index li span:nth-child(2) { font-variant-numeric: tabular-nums; }
+@media(max-width: 360px) {
+  .atlas-index li { grid-template-columns: minmax(3em,.6fr) 1fr; gap: 2px 6px; }
+  .atlas-index li span:nth-child(3) { grid-column: 2; }
+}
+
+
+.zoom-layer-status {
+  position:absolute; left:15px; bottom:54px; max-width:calc(100% - 30px);
+  padding:5px 8px; border:1px solid #343a3d; border-radius:4px;
+  background:#11171be6; color:#e4eaee; font-size:11px; line-height:1.35;
+  pointer-events:none;
+}
+@media(max-width:630px) {
+  .zoom-layer-status { left:8px; max-width:calc(100% - 16px); bottom:48px; font-size:10px; }
+}
+
+
+.body-row-deep { margin-top:4px; border-top:1px solid var(--line); }
+
+.profile-model { position:absolute; inset:0; }
+.body-glyph { display:inline-block; flex:none; width:26px; height:26px; border-radius:50%; }
+.glyph-sun { background:radial-gradient(circle at 39% 34%,#ffe2a0,#ef9e40 60%,#ad491e); box-shadow:0 0 6px #f5a63a33; }
+.glyph-earth { background:radial-gradient(ellipse at 67% 30%,#9caa83 0 16%,transparent 20%),radial-gradient(ellipse at 40% 63%,#728c68 0 21%,transparent 24%),radial-gradient(circle at 35% 34%,#71a3be,#254661 75%); }
+.glyph-ton-618 { background:radial-gradient(ellipse at center,#08090c 30%,#e4b684 36%,#f59e70 43%,#7a4733 50%,transparent 69%); }
+.compare-picker .body-glyph { width:20px; height:20px; }
+.focus-controls { right:12px; pointer-events:none; }
+.focus-controls button { pointer-events:auto; }
+@media(max-width:630px) { .focus-controls { left:8px; right:8px; gap:3px; } .focus-controls button { padding:4px 6px; } }
+
+button { touch-action:manipulation; }

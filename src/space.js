@@ -3,6 +3,11 @@ import { bodyById } from '../data/bodies.js';
 import { AU, TAU, ids, names, visualRadii, clamp, mapDistance, toWorld, bodyFrame, orbitPoints, drawSky } from './space-math.js';
 import { createGpu } from './space-gl.js';
 import { createSoftware } from './space-cpu.js';
+import { frameRatio, exportRatio } from './render-quality.js';
+import { drawSunAtmosphere } from './sun-surface.js';
+import { drawBlackHole } from './black-hole.js';
+import { blackHole } from '../data/black-hole.js';
+import { zoomLayer } from './zoom-layer.js';
 
 const UP=new Vector3(0,1,0), ORIGIN=new Vector3(), unitView=()=>({yaw:.38,pitch:.23,zoom:1});
 const defaultOverview=()=>({yaw:-.70,pitch:.56,zoom:1});
@@ -29,15 +34,6 @@ function pixelsAt(v,c,rect) {
   const p=v.clone().project(c);
   return {x:rect.x+(p.x+1)*rect.w/2,y:rect.y+(1-p.y)*rect.h/2,z:p.z};
 }
-function drawCorona(ctx,item) {
-  if(item.r<.33) return;
-  const {x,y,r}=item, max=r*(item.overview?4.8:1.55);
-  const g=ctx.createRadialGradient(x,y,Math.max(.01,r*.80),x,y,max);
-  g.addColorStop(0,'rgba(255,215,141,.97)');g.addColorStop(.035,'rgba(255,184,74,.77)');
-  g.addColorStop(.095,'rgba(255,156,51,.44)');g.addColorStop(.22,'rgba(254,136,33,.20)');
-  g.addColorStop(.49,'rgba(232,116,27,.071)');g.addColorStop(1,'rgba(230,104,23,0)');
-  ctx.fillStyle=g;ctx.fillRect(x-max,y-max,2*max,2*max);
-}
 function drawName(ctx,item,W,H,occupied,active) {
   const {i,x,y,r}=item,label=names[i],width=ctx.measureText(label).width;
   if(x<0||x>W||y<0||y>H)return;
@@ -56,29 +52,36 @@ function drawName(ctx,item,W,H,occupied,active) {
   item.labelBox=best.box;
 }
 
-export function createSpace(container,{onSelect=()=>{},onViewChange=()=>{}}={}) {
+export function createSpace(container,{onSelect=()=>{},onViewChange=()=>{},onRenderInfo=()=>{},preview=false}={}) {
   const host=document.createElement('div');
   host.style.cssText='position:absolute;inset:0;overflow:hidden;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none;';
   host.tabIndex=0;host.setAttribute('role','application');host.setAttribute('aria-label','三维星图。方向键旋转，加减键缩放，Home 重置视角。');
   container.append(host);
   const sky=canvasLayer(host), paths=canvasLayer(host), glLayer=canvasLayer(host), overlay=canvasLayer(host);
   let mounted=true,frame=0,w=1,h=1,dpr=1,skyCtx,hud,transition=null,overlayFade=null;
+  let textureInfo=null;
   let hits=[],hover=null,overview=defaultOverview(),focus=unitView(),linked=unitView(),compareZoom=1,activeCompare=null,pathsNeedUpdate=true,overviewPaths=[];
   const perBody=new Map(),pointers=new Map();
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   let state={mode:'overview',selected:'earth',compare:['earth','mars'],scale:'observation',compareScale:'equal',linked:true,grid:false,standardLight:false,showOrbits:true,showLabels:true,positions:{},velocities:{},timeMs:Date.UTC(2026,11,2)};
   function invalidate() {if(!frame&&mounted)frame=requestAnimationFrame(render);}
-  const gpu=createGpu(glLayer,bodyById,invalidate);
+  let motionSeconds=0, previousTick=0, animationTimer=0, exporting=false;
+  const gpu=preview?null:createGpu(glLayer,bodyById,invalidate);
   const cpu=gpu?null:createSoftware(bodyById,invalidate);
   host.dataset.backend=gpu?'webgl2':'software';
+  const isHd=()=>state.mode==='focus' && state.quality==='hd';
   function resize() {
     const nw=Math.round(host.clientWidth),nh=Math.round(host.clientHeight);
     if(!nw||!nh) return;
-    w=nw;h=nh;dpr=Math.min(devicePixelRatio || 1,w<550?1.7:2);
+    w=nw;h=nh;
+    setResolution(frameRatio(w,h,devicePixelRatio || 1,isHd(),!!gpu));
+    invalidate();
+  }
+  function setResolution(ratio) {
+    dpr=ratio;
     drawSky(sky,w,h,dpr);
     skyCtx=fit(paths,w,h,dpr);hud=fit(overlay,w,h,dpr);
     gpu?.resize(w,h,dpr);
-    invalidate();
   }
   function radius(i) {return bodyById[ids[i]].diameterKm*.5;}
   function cameraLight(c) {return new Vector3(-.57,.42,.73).normalize().applyQuaternion(c.quaternion);}
@@ -89,12 +92,15 @@ export function createSpace(container,{onSelect=()=>{},onViewChange=()=>{}}={}) 
   }
   function makeItem(i,c,rect,center,radius,pixels,isOverview) {
     const p=pixelsAt(center,c,rect);
-    return {...p,i,id:ids[i],r:radius*pixels,radius,center,frame:bodyFrame(i,state.timeMs),light:illumination(i,c,state.standardLight&&!isOverview),grid:state.grid&&!isOverview,overview:isOverview,rect};
+    const detail=state.mode==='focus'?zoomLayer(ids[i],focus.zoom):null;
+    return {...p,i,id:ids[i],r:radius*pixels,radius,center,frame:bodyFrame(i,state.timeMs),light:illumination(i,c,state.standardLight&&!isOverview),grid:state.grid&&!isOverview,overview:isOverview,hd:isHd(),
+      motionSeconds,preview,exporting,moving:!!pointers.size||!!state.spin||!!transition,
+      showAtmosphere:isOverview||state.mode==='compare'||state.showAtmosphere!==false,useSurface:detail?.layer==='surface',closeDetail:!!detail?.near,rect};
   }
   function emitBody(item,c,rect) {
     if(item.r<=.06)return;
-    if(gpu) gpu.draw(item,c,rect,h);
-    else cpu.draw(hud,item,c,rect);
+    const loaded=gpu?gpu.draw(item,c,rect,h):cpu.draw(hud,item,c,rect);
+    if(state.mode==='focus') textureInfo=loaded || null;
   }
   function orbitLayer(c,rect) {
     if(pathsNeedUpdate) {
@@ -131,7 +137,7 @@ export function createSpace(container,{onSelect=()=>{},onViewChange=()=>{}}={}) 
       items.push(makeItem(i,c,rect,center,size,pixels,true));
     }
     items.sort((a,b)=>b.z-a.z);
-    for(const item of items){if(!item.i)drawCorona(skyCtx,item);emitBody(item,c,rect);}
+    for(const item of items){if(!item.i)drawSunAtmosphere(skyCtx,item,c,0);emitBody(item,c,rect);}
     if(state.showLabels) {
       const occupied=items.map(({x,y,r})=>({l:x-Math.max(3,r),r:x+Math.max(3,r),t:y-Math.max(3,r),b:y+Math.max(3,r)}));
       hud.font=(w<440?'10.5':'11.5')+'px "Microsoft YaHei",system-ui,sans-serif';hud.textAlign='left';hud.textBaseline='middle';
@@ -173,15 +179,35 @@ export function createSpace(container,{onSelect=()=>{},onViewChange=()=>{}}={}) 
   }
   function drawDetails(now) {
     const compare=state.mode==='compare', selected=compare?state.compare:[state.selected],rects=viewRects();
-    const maxRadius=Math.max(...selected.map(id=>radius(ids.indexOf(id))));
-    const commonExtent=Math.max(...selected.map(id=>(id==='saturn'?2.32:1)*(state.compareScale==='physical'?radius(ids.indexOf(id))/maxRadius:1)));
+    const bodyRadius=id=>id===blackHole.id?blackHole.diameterKm/2:radius(ids.indexOf(id));
+    const shadowRatio=1.5*Math.sqrt(3);
+    const maxRadius=Math.max(...selected.map(bodyRadius));
+    const commonExtent=Math.max(...selected.map(id=>(id===blackHole.id?4*(state.compareScale==='physical'?shadowRatio:1):id==='saturn'?2.32:1)*(state.compareScale==='physical'?bodyRadius(id)/maxRadius:1)));
     const commonPixels=compare ? Math.min(...rects.map(v=>Math.min(v.w*.405/commonExtent,v.h*.33))) : 0;
     hits=[];
     for(let k=0;k<selected.length;k++) {
-      const id=selected[k],i=ids.indexOf(id);if(i<0)continue;
+      const id=selected[k],i=ids.indexOf(id);
       const v=rects[k],orbit=currentView(id);
-      const diamRatio=compare && state.compareScale==='physical'?radius(i)/maxRadius:1;
-      const referencePixels=compare ? commonPixels : Math.min(v.w*.43/(i===6?2.34:1),v.h*.33);
+      const diamRatio=compare && state.compareScale==='physical'?bodyRadius(id)/maxRadius:1;
+      if (id===blackHole.id) {
+        const physical=compare && state.compareScale==='physical';
+        let shadowRadiusPx=compare ? commonPixels*diamRatio*compareZoom*(physical?shadowRatio:1) : Math.min(v.w,v.h)*.116*orbit.zoom;
+        let centerX=v.x+v.w/2,centerY=v.y+v.h/2;
+        if (!compare && transition) {
+          const fade=clamp((now-transition.start)/520,0,1);
+          const rest=(1-fade)**3;
+          centerX+=(transition.x-centerX)*rest;
+          centerY+=(transition.y-centerY)*rest;
+          shadowRadiusPx*=1-.84*rest;
+          if(fade<1) invalidate(); else transition=null;
+        }
+        drawBlackHole(hud,{centerX,centerY,x:v.x,y:v.y,width:v.w,height:v.h,shadowRadiusPx,yaw:orbit.yaw,pitch:orbit.pitch,
+          phase:motionSeconds*.06,grid:state.grid,standardLight:state.standardLight});
+        hits.push({id,rect:v,x:v.x+v.w/2,y:v.y+v.h/2,r:shadowRadiusPx});
+        if(compare) compareLabel(v,blackHole.name);
+        continue;
+      }
+      const referencePixels=compare ? commonPixels : Math.min(v.w*.43/(i===6?2.34:1),v.h*(i===6?.33:.40));
       let pixels=referencePixels*(compare ? compareZoom : orbit.zoom),center=new Vector3();
       const phase=(!compare&&transition)?clamp((now-transition.start)/520,0,1):1;
       const ease=1-Math.pow(1-phase,3);
@@ -192,25 +218,38 @@ export function createSpace(container,{onSelect=()=>{},onViewChange=()=>{}}={}) 
         center.set(dx,dy,0).applyQuaternion(c.quaternion);invalidate();
       }else if(!compare)transition=null;
       const item=makeItem(i,c,v,center,diamRatio,pixels,false);
-      if(!i){
+      if(!i && item.showAtmosphere){
         skyCtx.save();skyCtx.beginPath();skyCtx.rect(v.x,v.y,v.w,v.h);skyCtx.clip();
-        drawCorona(skyCtx,item);skyCtx.restore();
+        drawSunAtmosphere(skyCtx,item,c,motionSeconds);skyCtx.restore();
       }
       emitBody(item,c,v);hits.push(item);
-      if(compare) {
-        hud.strokeStyle='rgba(133,152,166,.18)';hud.lineWidth=1;
-        if(v.x){hud.beginPath();hud.moveTo(v.x+.5,v.y+12);hud.lineTo(v.x+.5,v.y+v.h-12);hud.stroke();}
-        if(v.y){hud.beginPath();hud.moveTo(v.x+10,v.y+.5);hud.lineTo(v.x+v.w-10,v.y+.5);hud.stroke();}
-        hud.fillStyle='#d1d9df';hud.font='12px "Microsoft YaHei",system-ui,sans-serif';hud.textAlign='center';hud.textBaseline='bottom';
-        hud.fillText(names[i],v.x+v.w/2,v.y+v.h-10);hud.textAlign='left';
-      }
+      if(compare) compareLabel(v,names[i]);
     }
+  }
+  function compareLabel(v,name) {
+    hud.save();
+    hud.strokeStyle='rgba(133,152,166,.18)';hud.lineWidth=1;
+    if(v.x){hud.beginPath();hud.moveTo(v.x+.5,v.y+12);hud.lineTo(v.x+.5,v.y+v.h-12);hud.stroke();}
+    if(v.y){hud.beginPath();hud.moveTo(v.x+10,v.y+.5);hud.lineTo(v.x+v.w-10,v.y+.5);hud.stroke();}
+    hud.fillStyle='#d1d9df';hud.font='12px "Microsoft YaHei",system-ui,sans-serif';hud.textAlign='center';hud.textBaseline='bottom';
+    hud.fillText(name,v.x+v.w/2,v.y+v.h-10);hud.restore();
   }
   function render(now) {
     frame=0;if(!mounted||!skyCtx||!host.clientWidth||!host.clientHeight)return;
+    const animate=state.mode==='focus' && ['sun','earth',blackHole.id].includes(state.selected) && state.spin && !preview && !document.hidden && !exporting;
+    if (animate && previousTick && !pointers.size) {
+      const dt=Math.min((now-previousTick)/1000,.25);
+      focus.yaw-=dt*.13;
+      motionSeconds+=dt;
+    }
+    previousTick=animate?now:0;
+    clearTimeout(animationTimer);
+    if(animate) animationTimer=setTimeout(invalidate,gpu?32:65);
+    textureInfo=null;
     skyCtx.clearRect(0,0,w,h);hud.clearRect(0,0,w,h);gpu?.clear(w,h);
     if(state.mode==='overview')drawOverview();else drawDetails(now);
     gpu?.trim();
+    if(state.mode==='focus') onRenderInfo({zoom:focus.zoom,textureWidth:textureInfo?.width||0,textureTarget:textureInfo?.target,texturePending:!!textureInfo?.pending,width:overlay.width,height:overlay.height});
   }
   function localPoint(e) {const r=host.getBoundingClientRect();return {x:e.clientX-r.left,y:e.clientY-r.top};}
   function picked(p) {
@@ -262,7 +301,7 @@ export function createSpace(container,{onSelect=()=>{},onViewChange=()=>{}}={}) 
     if(e.type==='pointerup' && pointers.size===1 && !gesture?.moved && state.mode==='overview') {
       const hit=picked(p);if(hit)onSelect(hit.id);
     }
-    pointers.delete(e.pointerId);if(!pointers.size){gesture=null;host.style.cursor='grab';}
+    pointers.delete(e.pointerId);invalidate();if(!pointers.size){gesture=null;host.style.cursor='grab';}
   }
   listen('pointerup',release);listen('pointercancel',release);
   listen('pointerleave',()=>{hover=null;invalidate();});
@@ -272,6 +311,7 @@ export function createSpace(container,{onSelect=()=>{},onViewChange=()=>{}}={}) 
     if(e.key==='Home')reset();else if(e.key==='+'||e.key==='=')zoom(1.2);else if(e.key==='-')zoom(1/1.2);
     else rotate(({ArrowLeft:-12,ArrowRight:12})[e.key]||0,({ArrowUp:12,ArrowDown:-12})[e.key]||0);
   });
+  document.addEventListener('visibilitychange',()=>{previousTick=0;invalidate();},{signal:abort.signal});
   const observer=new ResizeObserver(resize);observer.observe(host);resize();
   function startFocus(id) {
     const i=ids.indexOf(id),v=unitView(),p=state.positions[id];
@@ -287,12 +327,13 @@ export function createSpace(container,{onSelect=()=>{},onViewChange=()=>{}}={}) 
     const target=next.selected || before.selected;
     const oldHit=hits.find(t=>t.id===target);
     state={...before,...next};
+    if((before.mode==='focus' && before.quality==='hd')!==isHd()) resize();
     if(next.positions||next.velocities||next.scale!==undefined)pathsNeedUpdate=true;
     if(changedMode||next.selected&&next.selected!==before.selected) {
-      hover=null;activeCompare=null;
+      hover=null;activeCompare=null;motionSeconds=0;previousTick=0;
       if(state.mode==='focus'){
         focus=startFocus(target);
-        transition=reduced.matches?null:{x:oldHit?.x??w/2,y:oldHit?.y??h/2,start:performance.now()};
+        transition=reduced.matches||preview?null:{x:oldHit?.x??w/2,y:oldHit?.y??h/2,start:performance.now()};
       }else transition=null;
     }
     if(next.linked!==undefined && next.linked!==before.linked) {
@@ -308,9 +349,38 @@ export function createSpace(container,{onSelect=()=>{},onViewChange=()=>{}}={}) 
     }
     invalidate();
   }
+  const getCamera=()=>({...currentView()});
+  function setCamera(camera) {
+    if(state.mode!=='focus')return;
+    focus={...camera};
+    transition=null;
+    invalidate();
+  }
+  async function snapshot() {
+    if(!skyCtx || !host.clientWidth || !host.clientHeight) return null;
+    const previous=dpr, target=exportRatio(w,h,!!gpu);
+    const changed=Math.abs(target-previous)>.01;
+    cancelAnimationFrame(frame);
+    exporting=true;
+    const picture=document.createElement('canvas');
+    try {
+      if(changed) setResolution(target);
+      render(performance.now());
+      picture.width=overlay.width;picture.height=overlay.height;
+      const ctx=picture.getContext('2d');
+      for(const layer of (gpu?[sky,paths,glLayer,overlay]:[sky,paths,overlay]))
+        ctx.drawImage(layer,0,0,picture.width,picture.height);
+    } finally {
+      exporting=false;
+      if(changed) setResolution(previous);
+      invalidate();
+    }
+    const blob=await new Promise(resolve=>picture.toBlob(resolve,'image/png'));
+    return {blob,width:picture.width,height:picture.height};
+  }
   function destroy() {
-    mounted=false;abort.abort();observer.disconnect();cancelAnimationFrame(frame);
+    mounted=false;clearTimeout(animationTimer);abort.abort();observer.disconnect();cancelAnimationFrame(frame);
     gpu?.dispose();cpu?.dispose();host.remove();
   }
-  return {update,zoom,reset,pole,destroy};
+  return {update,zoom,reset,pole,getCamera,setCamera,snapshot,destroy};
 }

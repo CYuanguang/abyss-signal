@@ -9,16 +9,18 @@ from tempfile import TemporaryDirectory
 from urllib.request import Request, urlopen
 from io import BytesIO
 import argparse
+import hashlib
+import json
+import shutil
 import numpy as np
 from PIL import Image
 
 OUTPUT = Path(__file__).resolve().parents[1] / "assets" / "maps"
 SCOPE = "https://www.solarsystemscope.com/textures/download/"
 FILES = {
-    "sun": SCOPE + "8k_sun.jpg",
     "mercury": "https://upload.wikimedia.org/wikipedia/commons/0/04/Mercury_-_complete_mono_basemap_2500mpp_equirectangular.png",
     "venus": SCOPE + "4k_venus_atmosphere.jpg",
-    "earth": "https://sos.noaa.gov/ftp_mirror/land/blue_marble/blue_marble/4096.jpg",
+    "venus-surface": SCOPE + "8k_venus_surface.jpg",
     "mars": SCOPE + "8k_mars.jpg",
     "jupiter": "https://cdn.esahubble.org/archives/images/large/heic1914b.jpg",
     "saturn": SCOPE + "8k_saturn.jpg",
@@ -56,14 +58,12 @@ def globe_preview(key, surface, rings=None):
     tilt = np.radians(20 if rings is not None else 6)
     latitude = np.arcsin(np.clip(v * np.cos(tilt) + z * np.sin(tilt), -1, 1))
     longitude = np.arctan2(u, z*np.cos(tilt) - v*np.sin(tilt))
-    centre = np.radians({"earth":20, "jupiter":-106, "mars":-52}.get(key, 0))
+    centre = np.radians({"jupiter":-106, "mars":-52}.get(key, 0))
     texture = np.asarray(surface)
     h,w = texture.shape[:2]
     tx = ((longitude + centre) / (2*np.pi) * w + w/2).astype(int) % w
     ty = np.clip(((.5 - latitude/np.pi) * h).astype(int), 0, h-1)
     light = .15 + .9 * np.maximum(0, -.58*x + .34*y + .74*z)**.72
-    if key == "sun":
-        light = .76 + .25*z
     disk = np.clip(texture[ty, tx] * light[...,None], 0, 255)
     result = np.zeros((size,size,4), dtype=np.uint8)
     result[visible, :3] = disk[visible]
@@ -92,22 +92,42 @@ def build(inputs):
         ring_strip = rings.convert("RGBA").resize((8192,1),Image.Resampling.BOX)
     for level,width in [("low",512), ("medium",2048), ("high",8192)]:
         ring_strip.resize((width,4),Image.Resampling.LANCZOS).save(OUTPUT / f"ring-{level}.png")
+    report = {}
     for key, path in inputs.items():
         if key == "ring":
             continue
         with Image.open(path) as original:
+            native_size, source_format = original.size, original.format
             image = original.convert("RGB")
         if key == "jupiter":
             # OPAL observes to about ±80°. Keep missing latitudes visibly empty.
             canvas = Image.new("RGB", (image.width, image.width//2), (23,24,26))
             canvas.paste(image, (0,(canvas.height-image.height)//2))
             image = canvas
-        for level,width in [("low",512), ("medium",min(1536,image.width)), ("high",image.width)]:
+        for level,width in [("low",512), ("medium",min(1536,image.width)), ("high",min(8192,image.width))]:
             surface = image if width == image.width else image.resize((width,width//2),Image.Resampling.LANCZOS)
-            surface.save(OUTPUT / f"{key}-{level}.jpg", quality=90 if level=="high" else 88, optimize=True)
+            output = OUTPUT / f"{key}-{level}.jpg"
+            direct = level == "high" and key != "jupiter" and source_format == "JPEG" and surface.size == native_size
+            if direct:
+                # Do not re-encode an already-compressed native RGB atlas.
+                shutil.copyfile(path, output)
+            elif level == "high":
+                # Mercury is a grayscale mosaic; Jupiter must be pole-padded.
+                if key == "mercury": surface = surface.convert("L")
+                surface.save(output, quality=97, subsampling=0, optimize=True)
+            else:
+                surface.save(output, quality=88, optimize=True)
+            if level == "high":
+                report[key] = {
+                    "source":FILES[key], "native":native_size, "packaged":surface.size,
+                    "nativeJpegCopied":direct, "bytes":output.stat().st_size,
+                    "sha256":hashlib.sha256(output.read_bytes()).hexdigest()
+                }
         preview = image.resize((1024,512),Image.Resampling.LANCZOS)
-        globe_preview(key,preview,ring_strip if key=="saturn" else None)
+        if key != "venus-surface":
+            globe_preview(key,preview,ring_strip if key=="saturn" else None)
         print(key, image.size, flush=True)
+    (OUTPUT / "atlas-sources.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
 
 
 def main():

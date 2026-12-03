@@ -1,0 +1,74 @@
+const modes = ['overview', 'compare', 'accuracy', 'evolution'];
+const scales = ['observation', 'true'];
+const compareScales = ['physical', 'equal'];
+const angleLimit = Math.PI / 2 + 0.00001;
+const readCamera = (value) => {
+  if (!value) return undefined;
+  const parts = value.split(',');
+  if (parts.length !== 3 || parts.some(part => !/^-?\d+(?:\.\d{1,5})?$/.test(part))) return undefined;
+  const [yaw, pitch, zoom] = parts.map(Number);
+  if (Math.abs(yaw) > Math.PI + 0.00001 || Math.abs(pitch) > angleLimit || zoom < 0.42 || zoom > 12) return undefined;
+  return { yaw, pitch, zoom };
+};
+const minuteLabel = (epoch) => new Date(epoch).toISOString().slice(0, 16);
+
+export function viewFragment(state) {
+  const path = state.mode === 'focus' ? 'body/' + state.selected : state.mode;
+  const params = new URLSearchParams({ tdb: minuteLabel(state.epoch) });
+  if (state.mode === 'overview') params.set('scale', state.scale);
+  if (state.mode === 'focus' && state.camera) {
+    const { yaw, pitch, zoom } = state.camera;
+    params.set('cam', [Math.atan2(Math.sin(yaw), Math.cos(yaw)), pitch, zoom].map(n => n.toFixed(5)).join(','));
+    params.set('grid', state.grid ? '1' : '0');
+    params.set('light', state.standardLight ? '1' : '0');
+  }
+  if (state.mode === 'focus' && state.selected === 'venus' && state.venusLayer) params.set('layer', state.venusLayer === 'surface' ? 'surface' : 'cloud');
+  if (state.mode==='focus' && ['sun','earth'].includes(state.selected) && state.showAtmosphere!==undefined) params.set('air',state.showAtmosphere?'1':'0');
+  if (state.mode === 'compare') {
+    params.set('bodies', state.compare.join(','));
+    params.set('size', state.compareScale);
+    params.set('linked', state.linked ? '1' : '0');
+  }
+  return path + '?' + params;
+}
+
+export function readViewFragment(fragment, ids, limits) {
+  const cut = fragment.indexOf('?');
+  const path = cut < 0 ? fragment : fragment.slice(0, cut);
+  const params = new URLSearchParams(cut < 0 ? '' : fragment.slice(cut + 1));
+  const body = path==='ton-618'?'ton-618':path.startsWith('body/') ? path.slice(5) : '';
+  const selected = ids.includes(body) ? body : undefined;
+  const mode = selected ? 'focus' : modes.includes(path) ? path : 'overview';
+  const view = { mode, selected };
+  const tdb = params.get('tdb') ?? '';
+  const epoch = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(tdb) ? Date.parse(tdb + 'Z') : NaN;
+  if (epoch >= limits.start && epoch <= limits.end && minuteLabel(epoch) === tdb) view.epoch = epoch;
+  const scale = params.get('scale');
+  if (mode === 'overview' && scales.includes(scale)) view.scale = scale;
+  if (mode === 'focus') {
+    const air=params.get('air');
+    if (['earth','sun'].includes(selected) && (air==='0' || air==='1')) view.showAtmosphere=air==='1';
+    const camera = readCamera(params.get('cam'));
+    if (camera) view.camera = camera;
+    const layer = params.get('layer');
+    if (selected === 'venus' && (layer === 'surface' || layer === 'cloud')) view.venusLayer = layer;
+    for (const [param, key] of [['grid','grid'],['light','standardLight']]) {
+      const value = params.get(param);
+      if (value === '0' || value === '1') view[key] = value === '1';
+    }
+  }
+  if (mode === 'compare') {
+    const compare = (params.get('bodies') ?? '').split(',');
+    if (
+      compare.length >= 2 &&
+      compare.length <= 4 &&
+      new Set(compare).size === compare.length &&
+      compare.every((id) => ids.includes(id))
+    ) view.compare = compare;
+    const size = params.get('size');
+    if (compareScales.includes(size)) view.compareScale = size;
+    const linked = params.get('linked');
+    if (linked === '0' || linked === '1') view.linked = linked === '1';
+  }
+  return view;
+}

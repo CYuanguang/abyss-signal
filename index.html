@@ -48,15 +48,20 @@
           <label for="epoch"
             ><i data-icon="calendar"></i><span>观测时间 <small>TDB</small></span></label
           >
-          <div class="date-field">
-            <span id="date-label">2026-12-02 00:00</span><i data-icon="chevronDown"></i
-            ><input
-              id="epoch"
-              type="datetime-local"
-              step="60"
-              aria-label="观测日期与时间（TDB）"
-              value="2026-12-02T00:00"
-            />
+          <div class="epoch-actions">
+            <div class="date-field">
+              <span id="date-label">2026-12-02 00:00</span><i data-icon="chevronDown"></i
+              ><input
+                id="epoch"
+                type="datetime-local"
+                step="60"
+                aria-label="观测日期与时间（TDB）"
+                value="2026-12-02T00:00"
+              />
+            </div>
+            <button type="button" id="share-view" class="icon-button" aria-label="复制观测链接" title="复制观测链接">
+              <i data-icon="share"></i>
+            </button>
           </div>
         </div>
       </section>
@@ -65,7 +70,7 @@
           <aside class="catalog panel">
             <div class="panel-head">
               <h2><i data-icon="layers"></i>天体目录</h2>
-              <span class="count" id="body-count">09</span>
+              <span class="count" id="body-count">10</span>
             </div>
             <div class="search">
               <i data-icon="search"></i
@@ -97,6 +102,8 @@
               <button data-pole="north">北极</button><button data-pole="south">南极</button
               ><button id="grid-toggle" aria-pressed="false">经纬网</button
               ><button id="light-toggle" aria-pressed="false">标准光照</button>
+              <button id="atmosphere-toggle" aria-pressed="true">大气层</button>
+              <button id="spin-toggle" aria-pressed="false" title="以演示速度自动环绕，点击暂停">自动环绕</button>
             </div>
             <div class="scene-tools">
               <button id="zoom-in" aria-label="放大" title="放大"><i data-icon="plus"></i></button
@@ -113,10 +120,17 @@
                 <span class="axis-glyph" aria-hidden="true">⌖</span
                 ><span id="frame-label">日心黄道坐标系 <b>J2000.0</b></span>
               </div>
+              <div class="observation-actions" id="observation-actions" hidden>
+                <button type="button" class="small-button" id="body-prev" aria-label="上一个天体" title="上一个天体">‹</button>
+                <button type="button" class="small-button" id="body-next" aria-label="下一个天体" title="下一个天体">›</button>
+                <button type="button" class="small-button" id="quality" aria-pressed="false" title="提高显示细节与渲染分辨率">高清</button>
+                <button type="button" class="small-button" id="save-sky" aria-label="保存星图 PNG" title="重新绘制并保存高分辨率 PNG，尺寸随视窗比例和设备而定">PNG</button>
+              </div>
               <button class="layers-button" id="layer-menu" aria-expanded="false" title="图层设置">
                 <i data-icon="sliders"></i><span>图层</span>
               </button>
             </div>
+            <div id="zoom-layer-status" class="zoom-layer-status" aria-live="polite" hidden></div>
             <div id="layers" class="layer-pop" hidden>
               <label><input id="orbits" type="checkbox" checked />瞬时密切轨道</label
               ><label><input id="labels" type="checkbox" checked />天体标注</label>

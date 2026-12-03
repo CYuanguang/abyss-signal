@@ -1,9 +1,18 @@
-import { bodies, bodyById, metrics, sources } from '../data/bodies.js';
+import { blackHole } from '../data/black-hole.js';
+import { bodies, bodyById as solarBodies, metrics, sources } from '../data/bodies.js';
 import { loadEphemeris, stateAt, auKm, limits } from '../data/ephemeris.js';
 import { createSpace } from './space.js';
 import { icon, fillIcons } from './icons.js';
+import { viewFragment, readViewFragment } from './view-link.js';
+import { zoomLayer, ZOOM_DETAIL_AT } from './zoom-layer.js';
+const observable = [...bodies, blackHole];
+const bodyById = {...solarBodies, [blackHole.id]:blackHole};
+const layered = id => id==='sun' || id==='earth';
+const modeled = id => layered(id) || id===blackHole.id;
+let previewScene, previewHost;
 let evolutionModule;
 let evolutionRequest;
+
 
 async function renderEvolution() {
   const pane = document.querySelector('#evolution-pane');
@@ -28,8 +37,8 @@ const initialEpoch = Date.UTC(2026, 11, 2);
 const fmt = (value, digits = 4) =>
   new Intl.NumberFormat('zh-CN', { maximumSignificantDigits: digits }).format(value);
 const iso = (ms) => new Date(ms).toISOString().slice(0, 16);
-const bodyIndex = (id) => String(bodies.findIndex((body) => body.id === id)).padStart(2, '0');
-const ids = bodies.map((body) => body.id);
+const bodyIndex = (id) => String(observable.findIndex((body) => body.id === id)).padStart(2, '0');
+const ids = observable.map((body) => body.id);
 let eph,
   scene,
   comparison,
@@ -38,6 +47,12 @@ let eph,
   clockId,
   lastTime = 0,
   toastTimer;
+const qualityKey = 'orbital-atlas-quality';
+function loadQuality() {
+  try { return localStorage.getItem(qualityKey) === 'auto' ? 'auto' : 'hd'; }
+  catch { return 'hd'; }
+}
+let sharedCamera = false;
 const state = {
   mode: 'overview',
   selected: 'earth',
@@ -48,7 +63,10 @@ const state = {
   epoch: initialEpoch,
   playing: false,
   grid: false,
+  quality: loadQuality(),
   standardLight: false,
+  showAtmosphere: true,
+  spin: false,
   showLabels: true,
   showOrbits: true,
 };
@@ -67,14 +85,42 @@ function message(text) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => (el.hidden = true), 3200);
 }
+async function shareView() {
+  const url = new URL(location.href);
+  url.hash = viewFragment({ ...state, camera: state.mode === 'focus' ? scene?.getCamera() : undefined });
+  try {
+    await navigator.clipboard.writeText(url.href);
+    message('已复制观测链接');
+  } catch {
+    openDialog('分享观测', '<p>请手动复制下方链接。</p><input id="share-url" aria-label="观测链接" readonly>');
+    const field = $('#share-url');
+    field.value = url.href;
+    field.focus();
+    field.select();
+  }
+}
 function openDialog(title, content) {
   $('#dialog-title').textContent = title;
   $('#dialog-body').innerHTML = content;
   $('#details').showModal();
 }
+
+const modelInfo={
+  earth:{summary:'海岸线来自 Natural Earth 1∶5000 万矢量陆地数据。经纬度量化到 0.01°；海陆色彩、云团与大气辉光采用程序化模型。云层不代表所选日期的天气。',
+    links:[['https://www.naturalearthdata.com/downloads/50m-physical-vectors/50m-land/','Natural Earth 陆地数据'],['./data/earth-land.md','几何精度与处理'],['https://epic.gsfc.nasa.gov/','EPIC 观测资料'],[sources.physical,'JPL 物理参数']]},
+  sun:{summary:'光球的米粒组织、黑子、临边昏暗，以及光球外的色球、日珥与日冕，按球面坐标生成。色彩和结构尺度经过增强，活动区位置仅作示意。',
+    links:[['https://science.nasa.gov/sun/facts/','NASA 太阳结构'],['https://sdo.gsfc.nasa.gov/data/','SDO 观测资料'],[sources.sun,'太阳参数']]},
+};
 function showSource() {
+  if(modeled(state.selected)) {
+    const b=bodyById[state.selected];
+    const info=modelInfo[b.id];
+    const notes=info ? info.summary : blackHole.observationNote+'</p><p>'+blackHole.scaleNote;
+    const refs=info ? info.links : b.sources.map(s=>[s.url,s.label]);
+    return openDialog(b.name+' · 模型与来源','<p>'+b.description+'</p><h3>三维观测模型</h3><p>'+notes+'</p><p>'+refs.map(([url,title])=>link(url,title)).join('<br>')+'</p>');
+  }
   const b = bodyById[state.selected],
-    t = b.texture;
+    t = state.mode === 'focus' && zoomLayer(b.id,scene?.getCamera().zoom).layer === 'surface' ? b.surfaceLayer || b.texture : b.texture;
   openDialog(
     b.name + ' · 观测资料',
     '<p>' +
@@ -106,47 +152,51 @@ function showSource() {
       '</p>',
   );
 }
+function atlasIndex() {
+  const rows = bodies.filter(b=>!modeled(b.id)).map(({ name, texture }) => '<li><span>' + name + '</span><span>' +
+    texture.width.toLocaleString('zh-CN') + ' × ' + texture.height.toLocaleString('zh-CN') +
+    ' px</span><span>' + texture.kind + '</span></li>').join('') +
+    (bodyById.venus.surfaceLayer ? '<li><span>金星地表</span><span>' +
+      bodyById.venus.surfaceLayer.width.toLocaleString('zh-CN') + ' × ' +
+      bodyById.venus.surfaceLayer.height.toLocaleString('zh-CN') +
+      ' px</span><span>雷达地表重建</span></li>' : '');
+  return '<details class="atlas-index"><summary>查看全部天体贴图规格</summary><p>这里列的是站内最高画质素材的文件像素；实际加载规格以星图底部为准。实测、拼接和示意图不可混为一谈。</p><ul>' +
+    rows + '</ul></details>';
+}
 function help() {
   openDialog(
     '观测台使用说明',
-    '<p>拖动星图旋转，滚动或双指捏合缩放。点选天体进入近观。使用北极、南极和经纬网定位地貌，或开启标准光照比较纹理。</p><p>键盘可通过 Tab 选择控件，用 Enter 激活。按 / 搜索天体，聚焦时间滑块后用方向键微调，Home 与 End 跳至两端。</p><h3>坐标与比例</h3><p>本地日期输入按 TDB（日历形式的质心动力学时）解读。真实比例对距离和半径使用同一线性尺度，小行星盘可能小于一个屏幕像素。观测视图压缩轨道间距并放大天体。星图曲线为所选时刻的密切轨道。</p><h3>影像与数据来源</h3><p>点开天体档案右上角的资料按钮，可查看底图类型、像素数、波段、覆盖范围与署名。天体位置按所选时刻计算，表面纹理呈现各来源记录的形貌。背景星点仅用于辨认镜头运动。</p><p>' +
+    '<p>拖动星图旋转，滚动或双指捏合缩放。点选天体进入近观。使用北极、南极和经纬网定位地貌，或开启标准光照比较纹理。</p><p>键盘可通过 Tab 选择控件，用 Enter 激活。按 / 搜索天体，聚焦时间滑块后用方向键微调，Home 与 End 跳至两端。</p><p>滚轮、双指或加减按钮可连续缩放，并自动切换可用图层。太阳、地球和 TON 618 可从任意方向环绕。用「大气层」查看或隐藏日冕及日珥，或地球的云与大气辉光。日期旁的链接按钮可保存取景和时间。</p><h3>坐标与比例</h3><p>本地日期输入按 TDB（日历形式的质心动力学时）解读。真实比例对距离和半径使用同一线性尺度，小行星盘可能小于一个屏幕像素。观测视图压缩轨道间距并放大天体。星图曲线为所选时刻的密切轨道。</p><h3>影像与数据来源</h3><p>点开天体档案右上角的资料按钮，可查看底图类型、像素数、波段、覆盖范围与署名。天体位置按所选时刻计算，表面纹理呈现各来源记录的形貌。背景星点仅用于辨认镜头运动。</p><p>' +
       link('https://ssd.jpl.nasa.gov/horizons/', 'NASA/JPL Horizons') +
       ' · ' +
       link(sources.physical, 'JPL 行星物理参数') +
       ' · ' +
       link(sources.scope, 'Solar System Scope') +
-      '</p>',
+      '</p>' + atlasIndex(),
   );
 }
+function iconFor(b) {
+  return modeled(b.id) ? '<span class="body-glyph glyph-'+b.id+'" aria-hidden="true"></span>' : '<img src="'+b.thumbnail+'" alt="">';
+}
 function catalog() {
-  const query = $('#body-search').value.trim().toLowerCase();
-  const filtered = bodies.filter((b) =>
-    (b.name + b.en + b.id + b.type).toLowerCase().includes(query),
-  );
-  $('#body-count').textContent = String(filtered.length).padStart(2, '0');
-  $('#body-list').innerHTML =
-    filtered
-      .map(
-        (b) =>
-          '<button class="body-row ' +
-          (b.id === state.selected ? 'chosen' : '') +
-          '" data-body="' +
-          b.id +
-          '" aria-label="观测' +
-          b.name +
-          '" aria-pressed="' +
-          (b.id === state.selected) +
-          '"><img src="' +
-          b.thumbnail +
-          '" alt=""><span class="names"><strong>' +
-          b.name +
-          '</strong><small>' +
-          b.en +
-          '</small></span><span class="ordinal">' +
-          bodyIndex(b.id) +
-          '</span></button>',
-      )
-      .join('') || '<p class="no-match">无匹配天体</p>';
+  const query=$('#body-search').value.trim().toLowerCase();
+  const filtered=observable.filter(b=>[b.name,b.en,b.id,b.type,...(b.aliases||[])].join(' ').toLowerCase().includes(query));
+  $('#body-count').textContent=String(filtered.length).padStart(2,'0');
+  $('#body-list').innerHTML=filtered.map(b=>{
+    const active=b.id===state.selected;
+    return '<button class="body-row '+(active?'chosen ':'')+(b===blackHole?'body-row-deep':'')+'" data-body="'+b.id+'" aria-label="观测'+b.name+'" aria-pressed="'+active+'">'+iconFor(b)+'<span class="names"><strong>'+b.name+'</strong><small>'+(b===blackHole?'超大质量黑洞':b.en)+'</small></span><span class="ordinal">'+bodyIndex(b.id)+'</span></button>';
+  }).join('') || '<p class="no-match">无匹配天体</p>';
+}
+function mountPreview(b) {
+  if(!modeled(b.id)) return;
+  const slot=$('.profile-hero');
+  if (!previewHost) {
+    previewHost=document.createElement('div');
+    previewHost.className='profile-model';
+  }
+  slot.append(previewHost);
+  if(!previewScene) previewScene=createSpace(previewHost,{preview:true});
+  previewScene.update({mode:'focus',selected:b.id,timeMs:state.epoch,standardLight:true,showAtmosphere:state.showAtmosphere,spin:false});
 }
 function profile() {
   const b = bodyById[state.selected];
@@ -165,12 +215,8 @@ function profile() {
     icon('globe') +
     '天体档案</h2><button id="body-source" class="source-button" aria-label="查看影像与参数来源" title="查看影像与参数来源">' +
     icon('info') +
-    '</button></div><div class="profile-hero"><img src="' +
-    b.thumbnail +
-    '" alt="' +
-    b.name +
-    '球面投影"></div><div class="profile-body"><div class="profile-index">' +
-    (b.id === 'sun' ? 'STAR' : 'PLANET') +
+    '</button></div><div class="profile-hero">'+(modeled(b.id)?'':'<img src="'+b.thumbnail+'" alt="'+b.name+'球面投影">')+'</div><div class="profile-body"><div class="profile-index">' +
+    (b===blackHole?'DEEP SKY':b.id==='sun'?'STAR':'PLANET') +
     ' / ' +
     bodyIndex(b.id) +
     '</div><div class="profile-title"><h3>' +
@@ -180,7 +226,7 @@ function profile() {
     '</span></div><span class="type-pill">' +
     b.type +
     '</span><dl class="profile-facts">' +
-    fact('平均直径', fmt(b.diameterKm, 6), 'km') +
+    (b===blackHole ? b.facts.slice(0,4).map(f=>fact(f.label,f.value,f.unit)).join('') : fact('平均直径', fmt(b.diameterKm, 6), 'km') +
     fact(
       '日心距离',
       '<span id="distance">' + (distance == null ? '…' : distance.toFixed(4)) + '</span>',
@@ -191,13 +237,14 @@ function profile() {
       b.periodYears == null ? '—' : fmt(b.periodYears * 365.25, 5),
       b.periodYears == null ? '' : '日',
     ) +
-    fact('转轴倾角', fmt(b.tilt), '°') +
+    fact('转轴倾角', fmt(b.tilt), '°')) +
     '</dl><div class="profile-actions"><button id="inspect" class="main-button">' +
     icon(state.mode === 'focus' ? 'file' : 'scan') +
-    (state.mode === 'focus' ? '影像与来源' : '近距离观测') +
+    (state.mode === 'focus' ? (modeled(b.id)?'模型与来源':'影像与来源') : '近距离观测') +
     '</button><button id="add-compare" class="outline-button">' +
     icon('compare') +
     '比较天体</button></div></div>';
+  mountPreview(b);
   $('#body-source').onclick = showSource;
   $('#inspect').onclick = () => (state.mode === 'focus' ? showSource() : selectBody(b.id));
   $('#add-compare').onclick = () => {
@@ -213,11 +260,12 @@ function syncScene() {
   if (['overview', 'focus'].includes(state.mode)) scene?.update(options);
   if (state.mode === 'compare')
     comparison?.update({ ...options, mode: 'compare', standardLight: true, grid: false });
+  if(previewHost?.isConnected) previewScene?.update({showAtmosphere:state.showAtmosphere,timeMs:state.epoch});
 }
 function setEpoch(value) {
   state.epoch = Math.max(limits.start, Math.min(limits.end, value));
   if (eph) {
-    for (const id of ids) {
+    for (const {id} of bodies) {
       const v = stateAt(eph, id, state.epoch);
       positions[id] = v.slice(0, 3).map((n) => n / auKm);
       velocities[id] = v.slice(3);
@@ -227,7 +275,7 @@ function setEpoch(value) {
   $('#epoch').value = label;
   $('#date-label').textContent = label.replace('T', ' ');
   $('#timeline-date').value = label.slice(0, 10);
-  $('#timeline').value = Math.round((state.epoch - limits.start) / 60000);
+  $('#timeline').value = Math.floor((state.epoch - limits.start) / 60000);
   $('#timeline').setAttribute('aria-valuetext', label.replace('T', ' ') + ' TDB');
   if ($('#distance') && positions[state.selected])
     $('#distance').textContent = Math.hypot(...positions[state.selected]).toFixed(4);
@@ -245,8 +293,8 @@ function changeScale(scale) {
 }
 function updateFooter() {
   const notes = {
-    focus: '近距离观测 · 表面照明与自转相位为模型示意',
-    compare: '同尺度比较采用各天体的平均直径',
+    focus: '三维模型 · 历史底图和示意照明；并非当日实拍',
+    compare: state.compare.includes(blackHole.id)?'TON 618 按无自旋视界直径换算尺度':'同尺度比较采用各天体的平均直径',
     accuracy: '几何位置向量 · 时间尺度 TDB',
     evolution: '太阳演化 · 阶段示意与恒星模型',
   };
@@ -255,17 +303,18 @@ function updateFooter() {
     (state.scale === 'true'
       ? '真实比例 · 天体半径与日心距离采用相同线性尺度'
       : '观测视图 · 轨道距离压缩，天体尺寸放大');
-  $('footer > span:first-child').hidden = state.mode === 'evolution';
+  $('footer > span:first-child').hidden = state.mode==='evolution' || state.mode==='focus' && state.selected===blackHole.id;
 }
 function selectBody(id) {
-  if (!bodyById[id]) return;
+  if (!ids.includes(id)) return;
   state.selected = id;
   changeMode('focus');
 }
 function changeMode(mode, writeHash = true) {
   if (!['overview', 'focus', 'compare', 'accuracy', 'evolution'].includes(mode)) return;
-  if (!['focus', 'overview'].includes(mode)) pause();
+  if (!['focus', 'overview'].includes(mode) || mode==='focus' && state.selected===blackHole.id) pause();
   if (mode !== 'evolution') evolutionModule?.stopEvolution();
+
   state.mode = mode;
   if (writeHash) {
     const hash = '#' + (mode === 'focus' ? 'body/' + state.selected : mode);
@@ -276,6 +325,7 @@ function changeMode(mode, writeHash = true) {
   $('#compare-pane').hidden = mode !== 'compare';
   $('#accuracy-pane').hidden = mode !== 'accuracy';
   $('#evolution-pane').hidden = mode !== 'evolution';
+
   $('.epoch-control').hidden = ['accuracy', 'evolution'].includes(mode);
   $$('.main-nav button').forEach((b) => {
     const on = b.dataset.mode === (mode === 'focus' ? 'overview' : mode);
@@ -291,19 +341,29 @@ function changeMode(mode, writeHash = true) {
   }[mode];
   $('#eyebrow').textContent = {
     overview: 'SOLAR SYSTEM EXPLORER',
-    focus: 'PLANETARY OBSERVATION',
+    focus: state.selected===blackHole.id?'DEEP SKY OBSERVATION':'PLANETARY OBSERVATION',
     compare: 'PLANETARY COMPARISON',
     accuracy: 'EPHEMERIS VALIDATION',
     evolution: 'STELLAR EVOLUTION',
   }[mode];
   $('#view-name').textContent =
-    mode === 'focus' ? bodyById[state.selected].name + '近观' : '轨道视图';
-  $('#frame-label').innerHTML =
-    mode === 'focus'
-      ? '地表底图 <b>' + bodyById[state.selected].texture.width.toLocaleString() + ' px</b>'
-      : '日心黄道坐标系 <b>J2000.0</b>';
+    mode === 'focus' ? bodyById[state.selected].name + ' 近观' : '轨道视图';
+  $('#frame-label').innerHTML = mode === 'focus'
+    ? (modeled(state.selected)?'三维模型':'正在准备贴图')
+    : '日心黄道坐标系 <b>J2000.0</b>';
+  $('#frame-label').removeAttribute('title');
+  $('#observation-actions').hidden = mode !== 'focus';
   $('#back-overview').hidden = mode !== 'focus';
   $('#focus-controls').hidden = mode !== 'focus';
+  const black=state.selected===blackHole.id;
+  $('#atmosphere-toggle').hidden=!layered(state.selected);
+  $('#spin-toggle').hidden=!modeled(state.selected);
+  $('#light-toggle').hidden=state.selected==='sun';
+  $('#light-toggle').textContent=black?'均匀发射':'标准光照';
+  $('#grid-toggle').textContent=black?'盘面网格':'经纬网';
+  for(const button of $$('[data-pole]')) button.textContent=(button.dataset.pole==='north'?'北':'南')+(black?'盘极':'极');
+  $('.timeline').hidden=mode==='focus' && black;
+  $('#zoom-layer-status').hidden = mode !== 'focus';
   $('#scale-controls').hidden = mode === 'focus';
   $('#layer-menu').hidden = mode === 'focus';
   $('#layers').hidden = true;
@@ -315,19 +375,34 @@ function changeMode(mode, writeHash = true) {
   if (mode === 'compare') buildCompare();
   if (mode === 'accuracy') buildAccuracy();
   if (mode === 'evolution') void renderEvolution();
+
   updateFooter();
   syncScene();
 }
 function route() {
-  const fragment = location.hash.slice(1);
-  if (fragment.startsWith('body/') && bodyById[fragment.slice(5)]) {
-    state.selected = fragment.slice(5);
-    changeMode('focus', false);
-  } else
-    changeMode(
-      ['overview', 'compare', 'accuracy', 'evolution'].includes(fragment) ? fragment : 'overview',
-      false,
-    );
+  const { mode, selected, epoch, scale, compare, compareScale, linked, camera, grid, standardLight, venusLayer, showAtmosphere } =
+    readViewFragment(location.hash.slice(1), ids, limits);
+  if (selected !== undefined) state.selected = selected;
+  if (compare !== undefined) state.compare = compare;
+  if (compareScale !== undefined) state.compareScale = compareScale;
+  if (linked !== undefined) state.linked = linked;
+  if (grid !== undefined) state.grid = grid;
+  if (showAtmosphere !== undefined) state.showAtmosphere=showAtmosphere;
+  $('#atmosphere-toggle').setAttribute('aria-pressed',String(state.showAtmosphere));
+  if (standardLight !== undefined) state.standardLight = standardLight;
+  $('#grid-toggle').setAttribute('aria-pressed', String(state.grid));
+  $('#light-toggle').setAttribute('aria-pressed', String(state.standardLight));
+  changeMode(mode, false);
+  if (scale !== undefined) changeScale(scale);
+  if (epoch !== undefined) {
+    pause();
+    setEpoch(epoch);
+  }
+  // Preserve old links that used a manual Venus surface switch.
+  const restored = camera || (venusLayer === 'surface' ? scene?.getCamera() : null);
+  if (restored && venusLayer === 'surface' && restored.zoom < ZOOM_DETAIL_AT) restored.zoom = ZOOM_DETAIL_AT;
+  sharedCamera = !!restored;
+  if (restored) scene?.setCamera(restored);
 }
 function buildCompare() {
   if (!$('#compare-window')) {
@@ -362,21 +437,21 @@ function buildCompare() {
   drawComparison();
 }
 function drawComparison() {
+  updateFooter();
+  $('#linked').checked = state.linked;
   const selected = state.compare.map((id) => bodyById[id]);
   $('#compare-count').textContent = String(selected.length).padStart(2, '0') + ' / 04';
   $$('#compare-scale button').forEach((b) =>
     b.setAttribute('aria-pressed', b.dataset.size === state.compareScale),
   );
-  $('.compare-picker').innerHTML = bodies
+  $('.compare-picker').innerHTML = observable
     .map(
       (b) =>
         '<button data-pick="' +
         b.id +
         '" aria-pressed="' +
         state.compare.includes(b.id) +
-        '"><img src="' +
-        b.thumbnail +
-        '" alt="">' +
+        '">' + iconFor(b) +
         b.name +
         '</button>',
     )
@@ -392,12 +467,12 @@ function drawComparison() {
         ')</small></th>' +
         selected
           .map((b) => {
-            const v = b[m.key];
+            const v = b===blackHole && m.key==='mass24'?40.7e9*1988400:b[m.key];
             return v == null
               ? '<td>—<small>不适用</small></td>'
               : '<td>' +
-                  fmt(v, m.key === 'tilt' ? 3 : 6) +
-                  '<small>' +
+                  fmt(v, b===blackHole?3:m.key === 'tilt' ? 3 : 6) +
+                  (b===blackHole && m.key==='diameterKm'?'（视界）':'') + '<small>' +
                   fmt(Math.abs(v / earth[m.key]), 4) +
                   ' × 地球' +
                   (m.key === 'rotationDays' && v < 0 ? ' · 逆行' : '') +
@@ -419,17 +494,17 @@ function drawComparison() {
       .map(
         (b) =>
           '<td>' +
-          b.temperature.value +
+          (b===blackHole?'—<small>无固体表面</small></td>':b.temperature.value +
           ' ' +
           b.temperature.unit +
           '<small>' +
           b.temperature.basis +
-          '</small></td>',
+          '</small></td>'),
       )
       .join('') +
     '</tr></tbody></table>';
   $('#comparison-notes').innerHTML =
-    '平均直径按等体积球计算。自转周期的负号表示逆行，倍数比较周期的绝对值。赤道重力采用 JPL 赤道引力口径。太阳的自转周期取日面纬度 16°，太阳倾角相对黄道面。<br>' +
+    (selected.includes(blackHole)?'TON 618 取 407 亿太阳质量估值。同尺度下按无自旋视界直径换算，临界阴影直径约为视界的 2.60 倍；相同星盘按阴影直径对齐。<br>':'') + '平均直径按等体积球计算。自转周期的负号表示逆行，倍数比较周期的绝对值。赤道重力采用 JPL 赤道引力口径。太阳的自转周期取日面纬度 16°，太阳倾角相对黄道面。<br>' +
     link(sources.physical, 'JPL 行星物理参数') +
     ' · ' +
     link(sources.facts, 'NASA 行星数据表') +
@@ -501,6 +576,7 @@ function togglePlay() {
 function wire() {
   fillIcons();
   $('#help').onclick = help;
+  $('#share-view').onclick = shareView;
   $('#close-dialog').onclick = () => $('#details').close();
   $('#details').addEventListener('click', (e) => {
     if (
@@ -605,6 +681,37 @@ function wire() {
     setEpoch(state.epoch + day);
   };
   $$('[data-scale]').forEach((b) => (b.onclick = () => changeScale(b.dataset.scale)));
+  const stepBody = (delta) => selectBody(ids[(ids.indexOf(state.selected)+delta+ids.length)%ids.length]);
+  $('#body-prev').onclick = () => stepBody(-1);
+  $('#body-next').onclick = () => stepBody(1);
+  $('#quality').setAttribute('aria-pressed', String(state.quality === 'hd'));
+  $('#quality').onclick = () => {
+    state.quality = state.quality === 'hd' ? 'auto' : 'hd';
+    const enabled = state.quality === 'hd';
+    try { localStorage.setItem(qualityKey, state.quality); } catch {}
+    $('#quality').setAttribute('aria-pressed', String(enabled));
+    message(enabled ? '高清模式已开启' : '已按视窗大小自动调整画质');
+    syncScene();
+  };
+  $('#save-sky').onclick = async () => {
+    const button = $('#save-sky');
+    const filename = 'orbital-' + state.selected + '-' + iso(state.epoch).replace(':','') + '-TDB.png';
+    button.disabled = true;
+    try {
+      const picture = await scene?.snapshot();
+      if (!picture?.blob) throw new Error('No rendered image');
+      const url = URL.createObjectURL(picture.blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;anchor.download = filename;
+      document.body.append(anchor);anchor.click();anchor.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+      message('已生成星图 PNG · ' + picture.width + ' × ' + picture.height);
+    } catch {
+      message('无法保存星图，请等画面加载后重试');
+    } finally {
+      button.disabled = false;
+    }
+  };
   $('#back-overview').onclick = () => changeMode('overview');
   $('#zoom-in').onclick = () => scene?.zoom(1.28);
   $('#zoom-out').onclick = () => scene?.zoom(1 / 1.28);
@@ -613,6 +720,8 @@ function wire() {
   for (const [id, key] of [
     ['#grid-toggle', 'grid'],
     ['#light-toggle', 'standardLight'],
+    ['#atmosphere-toggle','showAtmosphere'],
+    ['#spin-toggle','spin'],
   ])
     $(id).onclick = () => {
       state[key] = !state[key];
@@ -648,7 +757,24 @@ function wire() {
   });
 }
 wire();
-scene = createSpace($('#scene'), { onSelect: selectBody });
+scene=createSpace($('#scene'),{
+  onSelect:selectBody,
+  onRenderInfo:({zoom,textureWidth,textureTarget,texturePending,width,height})=>{
+    if(state.mode!=='focus') return;
+    const id=state.selected, layer=zoomLayer(id,zoom);
+    const procedural=modeled(id);
+    const badge=$('#zoom-layer-status');
+    const caption=layered(id)&&!state.showAtmosphere?(id==='sun'?'光球 · 大气层已隐藏':'海陆地表 · 云层已隐藏'):layer.title;
+    if(badge.textContent!==caption) badge.textContent=caption;
+    const label=$('#frame-label');
+    const value=procedural?'三维模型':textureWidth?(layer.layer==='surface'?'地表 ':'贴图 ')+textureWidth.toLocaleString('zh-CN')+' px'+(texturePending?' · 加载中':''):'贴图准备中';
+    if(label.textContent!==value) label.textContent=value;
+    label.title='画布 '+width+' × '+height+' px'+(textureTarget?' · 目标贴图宽度 '+textureTarget+' px':'');
+    const foot=$('#footer-note');
+    const note=id===blackHole.id?'TON 618 · 无自旋黑洞薄盘模型 · 颜色表示相对亮度':id==='sun'?'太阳 · 活动区、日珥与日冕为示意结构':id==='earth'?'地球 · 矢量海岸线 · 云系与地表配色为示意':'三维模型 · 历史底图和示意照明';
+    if(foot.textContent!==note)foot.textContent=note;
+  }
+});
 catalog();
 profile();
 changeScale(state.scale);
@@ -657,7 +783,7 @@ route();
 try {
   eph = await loadEphemeris();
   setEpoch(state.epoch);
-  if (state.mode === 'focus') scene.reset();
+  if (state.mode === 'focus' && !sharedCamera) scene.reset();
   $('#scene-message').hidden = true;
   $('#system-status').textContent = '星历已就绪';
   if (state.mode === 'accuracy') buildAccuracy();

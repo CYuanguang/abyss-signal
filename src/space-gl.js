@@ -1,5 +1,8 @@
 import * as T from './vendor/three.module.min.js';
 import { ids, hues, TAU } from './space-math.js';
+import { createEarthSurface } from './earth-surface.js';
+import { sunSurfaceGLSL } from './sun-surface.js';
+import { gpuAtlasLimit } from './render-quality.js';
 
 const vertex = `
 varying vec2 texCoord;
@@ -28,19 +31,22 @@ float ringDensity(float r){
 }
 `;
 const bodyFragment = common+`
-uniform bool solar; uniform bool saturn;
+uniform bool saturn; uniform bool jupiter;
 uniform float ambient; uniform float atmosphere;
 void main(){
   vec3 n=normalize(local);
-  vec3 color=hasMap ? texture2D(atlas,texCoord).rgb : base;
+  float polarLimit=.062;
+  vec2 sampleUv=jupiter?vec2(texCoord.x,clamp(texCoord.y,polarLimit,1.-polarLimit)):texCoord;
+  vec3 color=hasMap ? texture2D(atlas,sampleUv).rgb : base;
+  if(jupiter && hasMap) {
+    float edge=min(texCoord.y,1.-texCoord.y);
+    float fill=1.-smoothstep(0.,polarLimit,edge);
+    vec3 cap=texCoord.y>.5?vec3(.8627,.7647,.5529):vec3(.8118,.7373,.5647);
+    color=mix(color,cap,fill);
+  }
   float incidence=dot(n,localLight);
   float limb=pow(1.-clamp(dot(normalize(norm),normalize(eye)),0.,1.),3.);
-  if(solar) {
-    float k=dot(color,vec3(.28,.55,.17));
-    float ripple=sin(texCoord.x*1450.+7.*sin(texCoord.y*618.))*sin(texCoord.y*940.);
-    color=hasMap?mix(vec3(.93,.415,.075),vec3(1.,.92,.55),clamp(k*1.22+.09*ripple,0.,1.)):vec3(1.,.68+.08*ripple,.27);
-    color*=1.-.16*limb;
-  } else {
+  {
     float diffuse=pow(max(0.,incidence),.60);
     float shadow=1.;
     if(saturn && abs(localLight.y)>.002) {
@@ -55,6 +61,18 @@ void main(){
     vec2 delta=abs(fract(scaled-.5)-.5)/max(fwidth(scaled),vec2(.0001));
     float line=1.-smoothstep(.25,1.05,min(delta.x,delta.y));
     color=mix(color,vec3(.65,.9,.91),line*.56);
+  }
+  gl_FragColor=vec4(color,1.);
+}`;
+const sunFragment = common + sunSurfaceGLSL + `
+uniform float seconds;
+uniform float radiusPx;
+void main() {
+  vec3 color = sunSurface(normalize(local), clamp(dot(normalize(norm),normalize(eye)),0.,1.), seconds, radiusPx);
+  if(gridOn) {
+    vec2 scaled=texCoord*vec2(12.,6.);
+    vec2 delta=abs(fract(scaled-.5)-.5)/max(fwidth(scaled),vec2(.0001));
+    color=mix(color,vec3(.54,.85,.88),.6*(1.-smoothstep(.25,1.05,min(delta.x,delta.y))));
   }
   gl_FragColor=vec4(color,1.);
 }`;
@@ -99,10 +117,13 @@ export function createGpu(canvas,bodyById,invalidate) {
   gl.setClearColor(0,0);
   let active=true, updated=0;
   const cache=new Map(), failed=new Set(), loading=new Set();
+  const coarse=matchMedia('(pointer: coarse)').matches;
+  const maxAnisotropy=gl.capabilities.getMaxAnisotropy();
   const blank=new T.DataTexture(new Uint8Array([255,255,255,255]),1,1); blank.needsUpdate=true;
   const lookup=(url,maxWidth=Infinity)=> {
-    if(!url || failed.has(url)) return null;
+    if(!url) return null;
     const key=url+'@'+maxWidth;
+    if(failed.has(key)) return null;
     const hit=cache.get(key);
     if(hit) {hit.touched=++updated; return hit.map;}
     if(!loading.has(key)) {
@@ -116,14 +137,14 @@ export function createGpu(canvas,bodyById,invalidate) {
           const ctx=c.getContext('2d');ctx.imageSmoothingQuality='high';ctx.drawImage(image,0,0,c.width,c.height);
           texture.image=c;texture.needsUpdate=true;
         }
-        texture.anisotropy=Math.min(4,gl.capabilities.getMaxAnisotropy());
+        texture.anisotropy=Math.min(8,maxAnisotropy);
         texture.colorSpace=T.NoColorSpace;
         cache.set(key,{map:texture,touched:++updated}); invalidate();
-      },undefined,()=>{loading.delete(key);failed.add(url);});
+      },undefined,()=>{loading.delete(key);failed.add(key);invalidate();});
     }
     return null;
   };
-  const sphere=new T.SphereGeometry(1,112,72);
+  const sphere=new T.SphereGeometry(1,112,72), fineSphere=new T.SphereGeometry(1,192,128);
   const ring=bodyById.saturn.ring;
   const inner=ring?.innerRadiusRatio || 1.24, outer=ring?.outerRadiusRatio || 2.27;
   const ringGeo=ringGeometry(inner,outer);
@@ -131,31 +152,45 @@ export function createGpu(canvas,bodyById,invalidate) {
     const uniforms={
       atlas:{value:blank},ringMap:{value:blank},hasMap:{value:false},hasRing:{value:false},gridOn:{value:false},
       localLight:{value:new T.Vector3()},base:{value:new T.Vector3(...new T.Color(hues[i]).convertLinearToSRGB().toArray())},
-      solar:{value:i===0},saturn:{value:id==='saturn'},ambient:{value:.23},atmosphere:{value:i===3 ? .76 : [7,8].includes(i) ? .35 : 0},
+      seconds:{value:0},radiusPx:{value:0},saturn:{value:id==='saturn'},jupiter:{value:id==='jupiter'},ambient:{value:.23},atmosphere:{value:i===3 ? .76 : [7,8].includes(i) ? .35 : 0},
       ringInner:{value:inner},ringOuter:{value:outer}
     };
     const scene=new T.Scene(), model=new T.Group();
-    const skin=new T.ShaderMaterial({uniforms,vertexShader:vertex,fragmentShader:bodyFragment});
-    model.add(new T.Mesh(sphere,skin));
+    const earth=id==='earth' ? createEarthSurface(T,sphere,invalidate) : null;
+    if (earth) model.add(earth.group);
+    else {
+      const skin=new T.ShaderMaterial({uniforms,vertexShader:vertex,fragmentShader:id==='sun'?sunFragment:bodyFragment});
+      model.add(new T.Mesh(sphere,skin));
+    }
     if(id==='saturn'){
       const mat=new T.ShaderMaterial({uniforms,vertexShader:vertex,fragmentShader:ringFragment,side:T.DoubleSide,transparent:true,depthWrite:false});
       model.add(new T.Mesh(ringGeo,mat));
     }
     scene.add(model);
-    return {id,scene,model,uniforms};
+    return {id,scene,model,uniforms,earth};
   });
   return {
     resize(w,h,dpr) {gl.setPixelRatio(dpr);gl.setSize(w,h,false);},
     clear(w,h) {gl.setScissorTest(false);gl.setViewport(0,0,w,h);gl.clear(true,true,true);},
     draw(item,camera,view,H) {
-      const {id,scene,model,uniforms}=models[item.i];
-      const source=bodyById[id].texture || {};
+      const {id,scene,model,uniforms,earth}=models[item.i];
+      const body=bodyById[id];
       const wanted=item.r*gl.getPixelRatio()*6.3;
-      const level=wanted>1536?'high':wanted>460?'medium':'low';
-      const deviceCap=matchMedia('(pointer: coarse)').matches ? 4096 : gl.capabilities.maxTextureSize;
-      const maxWidth=Math.min(gl.capabilities.maxTextureSize,deviceCap,2**Math.ceil(Math.log2(Math.max(wanted,2048))));
-      const map=lookup(source[level],level==='high'?maxWidth:Infinity) || (level==='high' && lookup(source.medium)) || lookup(source.low);
-      uniforms.atlas.value=map || blank; uniforms.hasMap.value=!!map;
+      let info=null;
+      if (earth || id==='sun') {
+        uniforms.seconds.value=item.motionSeconds;
+        uniforms.radiusPx.value=wanted/6.3;
+      } else {
+        const source=(item.useSurface?body.surfaceLayer || body.texture:body.texture) || {};
+        const level=item.hd||wanted>1536?'high':wanted>460?'medium':'low';
+        const maxWidth=gpuAtlasLimit(source.width,wanted,gl.capabilities.maxTextureSize,coarse,item.hd);
+        const limit=level==='high'?maxWidth:Infinity;
+        const map=lookup(source[level],limit) || (level==='high' && lookup(source.medium)) || lookup(source.low);
+        uniforms.atlas.value=map || blank;
+        uniforms.hasMap.value=!!map;
+        info={width:map?.image.width||0,target:level==='high'?maxWidth:level==='medium'?source.mediumWidth:source.lowWidth,pending:loading.has(source[level]+'@'+limit)};
+      }
+      if (!earth) model.children[0].geometry=item.hd?fineSphere:sphere;
       if(id==='saturn') {
         const rings=bodyById.saturn.ring;
         const ringMap=lookup(rings?.[wanted>900?'high':'low']) || lookup(rings?.low);
@@ -163,20 +198,33 @@ export function createGpu(canvas,bodyById,invalidate) {
       }
       model.position.copy(item.center);model.quaternion.copy(item.frame);model.scale.setScalar(item.radius);
       uniforms.localLight.value.copy(item.light).applyQuaternion(item.frame.clone().invert());
-      uniforms.ambient.value=item.overview ? .46 : .22;
+      uniforms.ambient.value=item.overview ? .46 : item.closeDetail ? .30 : .22;
+      // Soft rim only in the wide model; near mode keeps contrast in the atlas.
+      const rim=[0,0,.20,.76,.16,.15,.20,.35,.35][item.i];
+      uniforms.atmosphere.value=item.useSurface?0:rim*(item.closeDetail?.42:1);
       uniforms.gridOn.value=!!item.grid;
+      earth?.update({light:uniforms.localLight.value,grid:item.grid,phase:item.motionSeconds*.019,
+        ambient:uniforms.ambient.value,showAtmosphere:item.showAtmosphere});
       gl.setViewport(view.x,H-view.y-view.h,view.w,view.h);
       gl.setScissor(view.x,H-view.y-view.h,view.w,view.h);gl.setScissorTest(true);
       gl.render(scene,camera);
+      return info;
     },
     trim() {
       // Release stale high-detail atlases after switching through several bodies.
-      const large=[...cache.entries()].filter(([,v])=>v.map.image.width>1500).sort((a,b)=>b[1].touched-a[1].touched);
-      for(const [url,rec] of large.slice(6)) {rec.map.dispose();cache.delete(url);}
+      const large=[...cache.entries()].filter(([,v])=>v.map.image.height>256 && v.map.image.width>1500).sort((a,b)=>b[1].touched-a[1].touched);
+      let bytes=0;
+      const budget=(coarse?96:240)*1024**2;
+      // Retain at least the four most recently used entries for comparison and fallbacks.
+      for(const [key,rec] of large) {
+        const size=rec.map.image.width*rec.map.image.height*4*4/3;
+        if(bytes+size>budget && rec.touched<updated-3) {rec.map.dispose();cache.delete(key);}
+        else bytes+=size;
+      }
     },
     dispose() {
-      active=false; sphere.dispose();ringGeo.dispose();blank.dispose();
-      for(const {model} of models) model.traverse(o=>o.material?.dispose());
+      active=false; sphere.dispose();fineSphere.dispose();ringGeo.dispose();blank.dispose();
+      for(const {model,earth} of models) { if(earth) earth.dispose(); else model.traverse(o=>o.material?.dispose()); }
       for(const {map} of cache.values()) map.dispose();
       gl.dispose();
     }
