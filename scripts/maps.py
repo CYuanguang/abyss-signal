@@ -16,6 +16,10 @@ import shutil
 import numpy as np
 from PIL import Image, ImageFilter
 
+from cassini_saturn import SOURCES as CASSINI_SOURCES
+from cassini_saturn import fetch_source as fetch_cassini
+from cassini_saturn import north_cap, ring_atlas, saturn_atlas
+
 OUTPUT = Path(__file__).resolve().parents[1] / "assets" / "maps"
 SCOPE = "https://www.solarsystemscope.com/textures/download/"
 JUNOCAM_MAP = "PJ09_cyl-map.jpg"
@@ -35,15 +39,17 @@ FILES = {
     "venus-surface": SCOPE + "8k_venus_surface.jpg",
     "mars": SCOPE + "8k_mars.jpg",
     "jupiter": "https://junodownloads.s3.amazonaws.com/junocam_maps/JunoCam-global-maps_PJ1-PJ12.zip",
-    "saturn": SCOPE + "8k_saturn.jpg",
+    "saturn": CASSINI_SOURCES["saturn"][1],
     "uranus": SCOPE + "2k_uranus.jpg",
     "neptune": SCOPE + "2k_neptune.jpg",
-    "ring": SCOPE + "8k_saturn_ring_alpha.png",
+    "ring": CASSINI_SOURCES["ring"][1],
 }
 
 
 def fetch_resource(item, cache):
     key, url = item
+    if key in ("saturn","ring"):
+        return key, fetch_cassini(key,cache)
     path = cache / (JUNOCAM_MAP if key == "jupiter" else key)
     if not path.exists():
         request = Request(url, headers={"User-Agent": "Mozilla/5.0 SolarAtlas/1.0"})
@@ -207,20 +213,26 @@ def build(inputs, cache):
     ring_strip = None
     manifest = OUTPUT / "atlas-sources.json"
     report = {}
+    if set(inputs)!=set(FILES) and manifest.exists():
+        report = json.loads(manifest.read_text(encoding="utf-8"))
     if "ring" in inputs:
-        with Image.open(inputs["ring"]) as rings:
-            # This texture represents a radial profile repeated vertically.
-            ring_strip = rings.convert("RGBA").resize((8192,1),Image.Resampling.BOX)
+        ring_strip = ring_atlas(inputs["ring"])
         for level,width in [("low",512), ("medium",2048), ("high",8192)]:
             ring_strip.resize((width,4),Image.Resampling.LANCZOS).save(OUTPUT / f"ring-{level}.png")
-    elif manifest.exists():
-        report = json.loads(manifest.read_text(encoding="utf-8"))
     for key, path in inputs.items():
         if key == "ring":
             continue
-        with Image.open(path) as original:
-            native_size, source_format = original.size, original.format
-            image = original.convert("RGB")
+        if key == "saturn":
+            native_size, source_format = (3601,1801), "FITS"
+            image = saturn_atlas(path,fetch_cassini("mt2",cache))
+            polar = north_cap(image,fetch_cassini("polar",cache),OUTPUT / "saturn-polar.webp")
+            image.resize((2048,1024),Image.Resampling.LANCZOS).save(
+                OUTPUT / "saturn-compact.webp",quality=89,method=6
+            )
+        else:
+            with Image.open(path) as original:
+                native_size, source_format = original.size, original.format
+                image = original.convert("RGB")
         if key == "jupiter":
             image = prepare_junocam(image)
             image.resize((2048,1024),Image.Resampling.LANCZOS).save(
@@ -248,6 +260,12 @@ def build(inputs, cache):
         if key == "jupiter":
             report[key].update(sourceEntry=JUNOCAM_MAP, sourceSha256=JUNOCAM_SHA256,
                                equator=build_junocam_detail(image,cache))
+        if key == "saturn":
+            report[key].update(sourceSha256=CASSINI_SOURCES["saturn"][2],polar=polar,
+                               infrared={"source":CASSINI_SOURCES["mt2"][1],"sha256":CASSINI_SOURCES["mt2"][2]},
+                               rings={"source":CASSINI_SOURCES["ring"][1],
+                                      "sourceSha256":CASSINI_SOURCES["ring"][2],
+                                      "sha256":hashlib.sha256((OUTPUT / "ring-high.png").read_bytes()).hexdigest()})
         preview = image.resize((1024,512),Image.Resampling.LANCZOS)
         if key != "venus-surface":
             globe_preview(key,preview,ring_strip if key=="saturn" else None)
@@ -258,15 +276,18 @@ def build(inputs, cache):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cache",type=Path,help="Use a persistent local download cache")
-    parser.add_argument("--jupiter-only", action="store_true", help="Rebuild only the JunoCam textures")
+    target = parser.add_mutually_exclusive_group()
+    target.add_argument("--jupiter-only", action="store_true", help="Rebuild only the JunoCam textures")
+    target.add_argument("--saturn-only", action="store_true", help="Rebuild only the Cassini textures")
     args = parser.parse_args()
     OUTPUT.mkdir(exist_ok=True,parents=True)
     with TemporaryDirectory() as work:
         cache = args.cache or Path(work)
         cache.mkdir(exist_ok=True,parents=True)
         with ThreadPoolExecutor(3) as pool:
-            sources = (("jupiter", FILES["jupiter"]),) if args.jupiter_only else FILES.items()
-            inputs = dict(pool.map(lambda item: fetch_resource(item,cache),sources))
+            keys = ("jupiter",) if args.jupiter_only else ("saturn","ring") if args.saturn_only else FILES
+            inputs = dict(pool.map(lambda item: fetch_resource(item,cache),
+                                   ((key,FILES[key]) for key in keys)))
         build(inputs, cache)
 
 

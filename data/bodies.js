@@ -7,6 +7,7 @@ export const sources = {
   mercury: 'https://commons.wikimedia.org/wiki/File:Mercury_-_complete_mono_basemap_2500mpp_equirectangular.png',
   earth: 'https://science.nasa.gov/earth/earth-observatory/the-blue-marble-true-color-global-imagery-at-1km-resolution/',
   jupiter: 'https://britastro.org/section_information_/jupiter-section-overview/results-from-juno-2016-2017-perijoves-1-10/juno-at-perijove-9-part-i-global-maps',
+  saturn: 'https://doi.org/10.17189/rkkb-6y30',
   license: 'https://creativecommons.org/licenses/by/4.0/',
 };
 
@@ -61,11 +62,19 @@ const mapInfo = {
     credit:'NASA / JPL / SwRI / MSSS / Gerald Eichstädt / John Rogers · CC BY',
     license:'https://britastro.org/section_information_/jupiter-section-overview/junocam-global-maps',
     compact:'./assets/maps/jupiter-compact.webp', compactWidth:2048,
-    detail:{url:'./assets/maps/jupiter-equator.webp',bounds:[2820/3600,640/1800,3260/3600,1160/1800]},
+    detail:{url:'./assets/maps/jupiter-equator.webp',bounds:[2820/3600,640/1800,3260/3600,1160/1800],
+      label:'赤道近拍',frameLabel:'JunoCam 赤道近拍',camera:{yaw:-2.53,pitch:-.09,zoom:4.5}},
     detailSource:'https://www.missionjuno.swri.edu/junocam/processing?id=3327',
     note:'2017 年 10 月 24 日朱诺号第 9 次近掠（PJ9）的进场和离场影像，拼成等距圆柱云图。影像已做色彩和对比度调整，另平滑了经度接缝并增强赤道云带的局部对比度。赤道飞越区叠加了同次近掠的 84、85、88 和 89 号近拍细节。两极缺测带以相邻高纬颜色补齐。' },
-  saturn: { width:4096, kind:'云层外观重建', band:scopeBand, coverage:'全球云顶；主环径向截面',
-    note:'星环依径向亮度纹理绘制。光照与环影由模型计算，颜色和透明度用于表现分带。' },
+  saturn: { width:3600, source:sources.saturn, kind:'卡西尼号实拍云图拼接', band:'Cassini ISS · RGB 可见光 / MT2 近红外',
+    coverage:'全球经度；环影遮挡与极区缺测处有补绘',
+    credit:'NASA / JPL-Caltech / Space Science Institute；全球地图由 Li、West、Jiang、Knowles 归档。',
+    license:'https://www.jpl.nasa.gov/jpl-image-use-policy/',
+    compact:'./assets/maps/saturn-compact.webp', compactWidth:2048,
+    detail:{url:'./assets/maps/saturn-polar.webp',bounds:[0,0,1,20/180],
+      label:'北极近拍',frameLabel:'卡西尼号 · 北极六边形',camera:{yaw:0.4,pitch:1.56,zoom:7.4}},
+    detailSource:'https://www.jpl.nasa.gov/images/pia17652-in-full-view-saturns-streaming-hexagon/',
+    note:'可见光底图取自 2011 年 8 月 11 日的等距圆柱云图。赤道附近的环影遮挡处采用邻近色泽与 2009 年卡西尼号 MT2 近红外云纹补齐。北极六边形来自 2012 年 12 月 10 日的近拍，采用近似极区投影和增强色。北极影像署名 NASA / JPL-Caltech / SSI / Hampton University。' },
   uranus: { width:2048, kind:'云层外观重建', band:scopeBand, coverage:'全球云顶',
     note:'平滑的青色外观是代表性的大气重建，云系并未按所选日期更新。' },
   neptune: { width:2048, kind:'云层外观重建', band:scopeBand, coverage:'全球云顶',
@@ -97,9 +106,10 @@ export const bodies = catalog.map(([id, name, en, type, color, diameterKm, equat
 export const bodyById = Object.fromEntries(bodies.map(body => [body.id, body]));
 bodyById.saturn.ring = {
   low:'./assets/maps/ring-low.png', medium:'./assets/maps/ring-medium.png', high:'./assets/maps/ring-high.png',
-  width:8192, height:4, source:sources.scope, credit:scopeCredit, license:sources.license,
+  width:8192, height:4, source:'https://science.nasa.gov/resource/a-full-sweep-of-saturns-rings-unlabeled/',
+  credit:'NASA / JPL / Space Science Institute',
   innerRadiusRatio:1.11, outerRadiusRatio:2.34,
-  note:'沿内缘至外缘采样。原始 8,192 × 500 的径向图案按高度平均，生成带透明度的窄条贴图。',
+  note:'主环色带取自卡西尼号 2008 年 11 月 26 日的彩色径向扫描 PIA11142。环的透明度根据影像亮度与环区做显示估算，环影随模型光照改变。',
 };
 
 bodyById.venus.surfaceLayer = {

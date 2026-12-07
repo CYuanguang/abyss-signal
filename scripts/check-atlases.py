@@ -43,5 +43,22 @@ for key, spec in manifest.items():
         if base:
             with urlopen(urljoin(base.rstrip("/")+"/","assets/maps/"+path.name),timeout=15) as response:
                 assert response.status == 200 and response.read() == path.read_bytes()
+    if key == "saturn":
+        polar = root / "saturn-polar.webp"
+        with Image.open(polar) as image:
+            assert image.mode == "RGBA" and image.size == tuple(spec["polar"]["size"])
+            assert image.getchannel("A").getextrema() == (0,255)
+        ring = root / "ring-high.png"
+        with Image.open(ring) as image:
+            assert image.mode == "RGBA" and image.size == (8192,4)
+            alpha = image.getchannel("A")
+            radius_pixel = lambda radius: int((radius/60268-1.11)/(2.34-1.11)*8192)
+            assert alpha.getpixel((radius_pixel(115000),1)) > alpha.getpixel((radius_pixel(119300),1))
+            assert alpha.getpixel((radius_pixel(133589),1)) < alpha.getpixel((radius_pixel(133400),1))
+        for path, item in ((polar,spec["polar"]),(ring,spec["rings"])):
+            assert hashlib.sha256(path.read_bytes()).hexdigest() == item["sha256"]
+            if base:
+                with urlopen(urljoin(base.rstrip("/")+"/","assets/maps/"+path.name),timeout=15) as response:
+                    assert response.status == 200 and response.read() == path.read_bytes()
     print(key, *spec["packaged"])
 print("PASS: all 8 image layers x 3 levels; all high-detail checksums and dimensions")

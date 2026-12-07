@@ -148,9 +148,9 @@ function showSource() {
       link(t.source, '影像来源') +
       ' · ' +
       link(t.license, '使用条款') +
-      (t.detailSource ? ' · ' + link(t.detailSource, '赤道近拍来源') : '') +
+      (t.detailSource ? ' · ' + link(t.detailSource, t.detail.label + '来源') : '') +
       '</p>' +
-      (b.ring ? '<p>' + b.ring.note + ' ' + link(b.ring.source, '环纹理来源') + '</p>' : '') +
+      (b.ring ? '<p>' + b.ring.note + '<br>' + b.ring.credit + ' · ' + link(b.ring.source, '环纹理来源') + '</p>' : '') +
       '<h3>物理参数</h3><p>' +
       link(b.physicalSource, '参数与定义') +
       ' · ' +
@@ -401,7 +401,10 @@ function changeMode(mode, writeHash = true) {
   $('#observation-actions').hidden = mode !== 'focus';
   $('#back-overview').hidden = mode !== 'focus';
   $('#focus-controls').hidden = mode !== 'focus';
-  $('#jupiter-equator').hidden=mode!=='focus'||state.selected!=='jupiter';
+  const closeUpButton=$('#planet-close-up');
+  const closeUp=bodyById[state.selected]?.texture?.detail;
+  closeUpButton.hidden=mode!=='focus'||!closeUp;
+  closeUpButton.textContent=closeUp?.label||'';
   const black=state.selected===blackHole.id;
   $('#ton-display').hidden=mode!=='focus'||!black;
   const earth=mode==='focus'&&state.selected==='earth';
@@ -786,12 +789,14 @@ function wire() {
     scene.setCamera({yaw:(lon+90)*Math.PI/180,pitch:lat*Math.PI/180,zoom:Math.max(2.8,scene.getCamera().zoom)});
     e.target.value='';
   };
-  $('#jupiter-equator').onclick=()=>{
+  $('#planet-close-up').onclick=()=>{
+    const camera=bodyById[state.selected]?.texture?.detail?.camera;
+    if(!camera || state.mode!=='focus')return;
     sharedCamera=true;
     state.standardLight=true;
     $('#light-toggle').setAttribute('aria-pressed','true');
     syncScene();
-    scene.setCamera({yaw:-2.53,pitch:-.09,zoom:4.5});
+    scene.setCamera(camera);
   };
   $('#ton-observer').onchange=(e)=>{
     state.tonEarth=e.target.value==='earth';
@@ -882,11 +887,12 @@ scene=createSpace($('#scene'),{
     const label=$('#frame-label');
     const reliefText=textureWidth?'地形 '+textureWidth.toLocaleString('zh-CN')+' 格':'三维模型';
     let value=earthCenter?reliefText:blackHoleFrame?'光线追踪 · '+blackHoleFrame.columns+' × '+blackHoleFrame.rows:procedural?'三维模型':textureWidth?(layer.layer==='surface'?'地表 ':'贴图 ')+textureWidth.toLocaleString('zh-CN')+' px'+(texturePending?' · 加载中':''):'贴图准备中';
-    if(id==='jupiter' && detailLoaded && zoom>=2.8) {
+    if(detailLoaded && zoom>=2.8) {
       const {yaw,pitch}=scene.getCamera();
       const lon=((.25+yaw/(2*Math.PI))%1+1)%1, lat=.5-pitch/Math.PI;
-      const [left,top,right,bottom]=bodyById.jupiter.texture.detail.bounds;
-      if(lon>=left && lon<right && lat>=top && lat<bottom) value='JunoCam 赤道近拍';
+      const detail=bodyById[id].texture.detail;
+      const [left,top,right,bottom]=detail.bounds;
+      if(lon>=left && lon<right && lat>=top && lat<bottom) value=detail.frameLabel;
     }
     if(label.textContent!==value) label.textContent=value;
     label.title='画布 '+width+' × '+height+' px'+(textureTarget?' · 目标贴图宽度 '+textureTarget+' px':'');
@@ -911,7 +917,7 @@ scene=createSpace($('#scene'),{
       if(metric.textContent!==text)metric.textContent=text;
     }
     const foot=$('#footer-note');
-    const note=id===blackHole.id?'TON 618 · 热辐射可见光模拟 · 非实拍':id==='sun'?'太阳 · 活动区、日珥与日冕为示意结构':id==='earth'?'地球 · NOAA 高程与 VIIRS 多日底色 · 独立云层为示意':id==='jupiter'?'木星 · 朱诺号 JunoCam · 2017-10-24':'三维模型 · 历史底图和示意照明';
+    const note=id===blackHole.id?'TON 618 · 热辐射可见光模拟 · 非实拍':id==='sun'?'太阳 · 活动区、日珥与日冕为示意结构':id==='earth'?'地球 · NOAA 高程与 VIIRS 多日底色 · 独立云层为示意':id==='jupiter'?'木星 · 朱诺号 JunoCam · 2017-10-24':id==='saturn'?'土星 · 卡西尼号 ISS 云图与星环':'三维模型 · 历史底图和示意照明';
     if(foot.textContent!==note)foot.textContent=note;
   }
 });

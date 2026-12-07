@@ -103,18 +103,37 @@
     }
   },
   "saturn": {
-    "source": "https://www.solarsystemscope.com/textures/download/8k_saturn.jpg",
+    "source": "https://atmos.nmsu.edu/PDS/data/PDS4/co_iss_global-maps/data_derived/Cassini_ISS_RGB_Saturn_global_color_map_original.fits",
     "native": [
-      4096,
-      2048
+      3601,
+      1801
     ],
     "packaged": [
-      4096,
-      2048
+      3600,
+      1800
     ],
-    "nativeJpegCopied": true,
-    "bytes": 1098204,
-    "sha256": "0d39a4a490c87c3edabe00a3881a29bb3418364178c79c534fe0986e97e09853"
+    "nativeJpegCopied": false,
+    "bytes": 1343544,
+    "sha256": "70ee58def891da7259805b39d92e5266b367f6d8e33959c4442588a54ac67bcb",
+    "sourceSha256": "32a62eca9b82255c7dd763ba0752cee1664ae73d5ec4d5d5260227deecd422af",
+    "polar": {
+      "source": "https://assets.science.nasa.gov/content/dam/science/psd/photojournal/pia/pia17/pia17652/PIA17652.jpg",
+      "sourceSha256": "29b65d1370390fda5ff32ad0e73bfc774cd0c4755a237005031663a46facb452",
+      "size": [
+        3600,
+        900
+      ],
+      "sha256": "d37389050c219a4c3f4945a2ad26661bc29ee4a95fd8240fc86543e0072c9b0c"
+    },
+    "infrared": {
+      "source": "https://atmos.nmsu.edu/PDS/data/PDS4/co_iss_global-maps/data_derived/Cassini_ISS_MT2_Saturn_global_map.fits",
+      "sha256": "04e2d221e3c6f0803c68f27e7854964d30c019182a8c5337a5b0fade46b1ed0c"
+    },
+    "rings": {
+      "source": "https://assets.science.nasa.gov/content/dam/science/psd/photojournal/pia/pia11/pia11142/PIA11142.jpg",
+      "sourceSha256": "b606f18d7a9a65320f6bc9fa023c0f506b45802141d9526e09c9fff823fc0d56",
+      "sha256": "0a02a44d974bc013ba57c2d38118362bffe6f7d8fd1d9b3b629ef45581368d25"
+    }
   },
   "uranus": {
     "source": "https://www.solarsystemscope.com/textures/download/2k_uranus.jpg",
