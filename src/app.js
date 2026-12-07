@@ -106,8 +106,8 @@ function openDialog(title, content) {
 }
 
 const modelInfo={
-  earth:{summary:'海岸线来自 Natural Earth 1∶5000 万矢量陆地数据。经纬度量化到 0.01°；海陆色彩、云团与大气辉光采用程序化模型。云层不代表所选日期的天气。',
-    links:[['https://www.naturalearthdata.com/downloads/50m-physical-vectors/50m-land/','Natural Earth 陆地数据'],['./data/earth-land.md','几何精度与处理'],['https://epic.gsfc.nasa.gov/','EPIC 观测资料'],[sources.physical,'JPL 物理参数']]},
+  earth:{summary:'山脊、谷地和海底深度取自 NOAA ETOPO 2022。高清地形的采样间距为 3 角分，赤道附近约 5.6 km。海岸与内陆湖岸取自 Natural Earth 1∶1000 万矢量。地表按生态区与高度着色，独立云层为示意。',
+    links:[['https://www.ncei.noaa.gov/products/etopo-global-relief-model','NOAA ETOPO 2022'],['https://www.naturalearthdata.com/downloads/10m-physical-vectors/','Natural Earth 陆地与湖泊'],['./data/earth-biomes.md','生态区着色资料'],['./data/earth-relief/README.md','地形数据分辨率与校验'],['./data/earth-land.md','海岸线来源与处理'],['https://epic.gsfc.nasa.gov/','EPIC 观测资料'],[sources.physical,'JPL 物理参数']]},
   sun:{summary:'光球的米粒组织、黑子、临边昏暗，以及光球外的色球、日珥与日冕，按球面坐标生成。色彩和结构尺度经过增强，活动区位置仅作示意。',
     links:[['https://science.nasa.gov/sun/facts/','NASA 太阳结构'],['https://sdo.gsfc.nasa.gov/data/','SDO 观测资料'],[sources.sun,'太阳参数']]},
 };
@@ -759,7 +759,7 @@ function wire() {
 wire();
 scene=createSpace($('#scene'),{
   onSelect:selectBody,
-  onRenderInfo:({zoom,textureWidth,textureTarget,texturePending,width,height})=>{
+  onRenderInfo:({zoom,earthReliefWidth,earthHdCoast,textureWidth,textureTarget,texturePending,width,height})=>{
     if(state.mode!=='focus') return;
     const id=state.selected, layer=zoomLayer(id,zoom);
     const procedural=modeled(id);
@@ -767,11 +767,13 @@ scene=createSpace($('#scene'),{
     const caption=layered(id)&&!state.showAtmosphere?(id==='sun'?'光球 · 大气层已隐藏':'海陆地表 · 云层已隐藏'):layer.title;
     if(badge.textContent!==caption) badge.textContent=caption;
     const label=$('#frame-label');
-    const value=procedural?'三维模型':textureWidth?(layer.layer==='surface'?'地表 ':'贴图 ')+textureWidth.toLocaleString('zh-CN')+' px'+(texturePending?' · 加载中':''):'贴图准备中';
+    const value=id==='earth'&&earthReliefWidth?'三维地形 '+(21600/earthReliefWidth).toFixed(0)+'′':procedural?'三维模型':textureWidth?(layer.layer==='surface'?'地表 ':'贴图 ')+textureWidth.toLocaleString('zh-CN')+' px'+(texturePending?' · 加载中':''):'贴图准备中';
     if(label.textContent!==value) label.textContent=value;
-    label.title='画布 '+width+' × '+height+' px'+(textureTarget?' · 目标贴图宽度 '+textureTarget+' px':'');
+    const earthDetail=id==='earth'&&earthReliefWidth
+      ? '高程网格 '+earthReliefWidth+' × '+(earthReliefWidth/2)+' · '+(earthHdCoast?'精细湖岸与海岸':'概览岸线')+' · ' : '';
+    label.title=earthDetail+'画布 '+width+' × '+height+' px'+(textureTarget?' · 目标贴图宽度 '+textureTarget+' px':'');
     const foot=$('#footer-note');
-    const note=id===blackHole.id?'TON 618 · 无自旋黑洞薄盘模型 · 颜色表示相对亮度':id==='sun'?'太阳 · 活动区、日珥与日冕为示意结构':id==='earth'?'地球 · 矢量海岸线 · 云系与地表配色为示意':'三维模型 · 历史底图和示意照明';
+    const note=id===blackHole.id?'TON 618 · 无自旋黑洞薄盘模型 · 颜色表示相对亮度':id==='sun'?'太阳 · 活动区、日珥与日冕为示意结构':id==='earth'?'地球 · ETOPO 2022 地形 · 云系为示意':'三维模型 · 历史底图和示意照明';
     if(foot.textContent!==note)foot.textContent=note;
   }
 });

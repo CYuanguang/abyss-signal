@@ -1,0 +1,50 @@
+{
+  "base": {
+    "width": 1800,
+    "height": 900,
+    "arcminutes": 12,
+    "minMetres": -9902,
+    "maxMetres": 6063,
+    "testCells": {
+      "Tibetan Plateau": 4945,
+      "central Pacific": -4350,
+      "Greenland ice sheet": 2969,
+      "Andean Altiplano": 3902,
+      "Dead Sea": -358
+    },
+    "bytes": 1859441,
+    "sha256": "510e602ce1b60476776e0a931bfc663499d6c9c57c6703fd0837305141d0d1aa"
+  },
+  "medium": {
+    "width": 3600,
+    "height": 1800,
+    "arcminutes": 6,
+    "minMetres": -10395,
+    "maxMetres": 6383,
+    "testCells": {
+      "Tibetan Plateau": 4884,
+      "central Pacific": -4287,
+      "Greenland ice sheet": 2970,
+      "Andean Altiplano": 3808,
+      "Dead Sea": -427
+    },
+    "bytes": 7034690,
+    "sha256": "fea69dffeb4cacca27aa7760b51629d45284d567de2458d414afca59f38cc78d"
+  },
+  "detail": {
+    "width": 7200,
+    "height": 3600,
+    "arcminutes": 3,
+    "minMetres": -10654,
+    "maxMetres": 7376,
+    "testCells": {
+      "Tibetan Plateau": 4864,
+      "central Pacific": -4265,
+      "Greenland ice sheet": 2970,
+      "Andean Altiplano": 3784,
+      "Dead Sea": -427
+    },
+    "bytes": 26074875,
+    "sha256": "007928e8cb153c4f7e96e2ebd4ed89a14dc6fc0ee196ea435d9c253728466e9c"
+  }
+}

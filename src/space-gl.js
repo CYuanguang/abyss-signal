@@ -203,8 +203,12 @@ export function createGpu(canvas,bodyById,invalidate) {
       const rim=[0,0,.20,.76,.16,.15,.20,.35,.35][item.i];
       uniforms.atmosphere.value=item.useSurface?0:rim*(item.closeDetail?.42:1);
       uniforms.gridOn.value=!!item.grid;
-      earth?.update({light:uniforms.localLight.value,grid:item.grid,phase:item.motionSeconds*.019,
-        ambient:uniforms.ambient.value,showAtmosphere:item.showAtmosphere});
+      if (earth) {
+        info=earth.update({light:uniforms.localLight.value,grid:item.grid,phase:item.motionSeconds*.019,
+          ambient:uniforms.ambient.value,showAtmosphere:item.showAtmosphere,
+          radiusPx:item.r*gl.getPixelRatio(),highDetail:item.hd||item.exporting,
+          maxTextureSize:gl.capabilities.maxTextureSize});
+      }
       gl.setViewport(view.x,H-view.y-view.h,view.w,view.h);
       gl.setScissor(view.x,H-view.y-view.h,view.w,view.h);gl.setScissorTest(true);
       gl.render(scene,camera);

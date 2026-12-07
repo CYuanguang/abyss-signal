@@ -33,7 +33,9 @@ npm start
 
 ## 地球与太阳的三维外观
 
-[地球](https://cyuanguang.github.io/abyss-signal/#body/earth)的海岸线来自 Natural Earth 矢量数据。大陆、海洋与云层可从各个方向查看，配色和云量为示意。[地理数据与处理](data/earth-land.md)
+[地球](https://cyuanguang.github.io/abyss-signal/#body/earth)采用 NOAA ETOPO 2022 地表高程与海底深度。缩放时按显示需求选择 12′、6′ 或 3′ 数值网格，星图左下角显示当前已加载的采样间距。3′ 对应赤道约 5.6 km。可直接打开[喜马拉雅山脉近观](https://cyuanguang.github.io/abyss-signal/#body/earth?cam=3.05433,0.50615,7&light=1&air=0)，拖动观察山地与高原之间的地势变化。[ETOPO 版本、分辨率与采样校验](data/earth-relief/README.md)
+
+海岸、岛屿和湖泊取自 Natural Earth 1∶1000 万矢量数据。地表依据 RESOLVE 生态区、海拔与坡向着色。云层仍可独立开关，云形为演示模型。[海岸线与湖泊](data/earth-land.md) · [生态区来源与处理](data/earth-biomes.md)
 
 [太阳](https://cyuanguang.github.io/abyss-signal/#body/sun)的光球、黑子、日珥与日冕按球面坐标绘制，活动区位置和色彩仅作示意。两颗天体均支持鼠标拖动、触摸及键盘操作，驱动不支持 WebGL 2 时使用软件渲染。[NASA 太阳结构](https://science.nasa.gov/sun/facts/)
 

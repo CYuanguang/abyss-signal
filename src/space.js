@@ -249,7 +249,7 @@ export function createSpace(container,{onSelect=()=>{},onViewChange=()=>{},onRen
     skyCtx.clearRect(0,0,w,h);hud.clearRect(0,0,w,h);gpu?.clear(w,h);
     if(state.mode==='overview')drawOverview();else drawDetails(now);
     gpu?.trim();
-    if(state.mode==='focus') onRenderInfo({zoom:focus.zoom,textureWidth:textureInfo?.width||0,textureTarget:textureInfo?.target,texturePending:!!textureInfo?.pending,width:overlay.width,height:overlay.height});
+    if(state.mode==='focus') onRenderInfo({zoom:focus.zoom,earthReliefWidth:textureInfo?.earthReliefWidth||0,earthHdCoast:!!textureInfo?.earthHdCoast,textureWidth:textureInfo?.width||0,textureTarget:textureInfo?.target,texturePending:!!textureInfo?.pending,width:overlay.width,height:overlay.height});
   }
   function localPoint(e) {const r=host.getBoundingClientRect();return {x:e.clientX-r.left,y:e.clientY-r.top};}
   function picked(p) {
@@ -315,6 +315,18 @@ export function createSpace(container,{onSelect=()=>{},onViewChange=()=>{},onRen
   const observer=new ResizeObserver(resize);observer.observe(host);resize();
   function startFocus(id) {
     const i=ids.indexOf(id),v=unitView(),p=state.positions[id];
+    if(id==='earth') {
+      // Choose a sunlit landmass for the first view. A shared camera still restores the exact viewpoint.
+      const targets=[[25,18],[104,31],[-63,-12],[-98,35],[136,-24],[82,24],[36,-10]];
+      const sunlight=p&&!state.standardLight ? toWorld(p).normalize().negate().applyQuaternion(bodyFrame(i,state.timeMs).invert()) : null;
+      let best=-Infinity;
+      for(const [lon,lat] of targets) {
+        const candidate={yaw:(lon+90)*Math.PI/180,pitch:lat*Math.PI/180,zoom:1};
+        const score=sunlight?direction(candidate).dot(sunlight):1;
+        if(score>best) {best=score;v.yaw=candidate.yaw;v.pitch=candidate.pitch;}
+      }
+      return v;
+    }
     if(!p||!i||state.standardLight)return v;
     const l=toWorld(p).normalize().negate().applyQuaternion(bodyFrame(i,state.timeMs).invert());
     v.yaw=Math.atan2(l.x,l.z)+.51;
