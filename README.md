@@ -63,7 +63,7 @@ npm run check
 ## 科学资料和资产
 
 - 八大行星的质量、平均直径、密度与周期等参数见项目数据，太阳保留独立口径。[天体参数与来源](data/bodies.js) · [JPL 行星物理参数](https://ssd.jpl.nasa.gov/planets/phys_par.html)
-- 水星 MESSENGER、木星 Hubble OPAL 影像与其余天体的外观重建均附逐项署名。分辨率随显示大小、设备能力和缩放等级调整。[影像来源、授权与处理](assets/maps/CREDITS.md)
+- 水星 MESSENGER、木星朱诺号 JunoCam 影像与其余天体的外观重建均附逐项署名。分辨率随显示大小、设备能力和缩放等级调整。[影像来源、授权与处理](assets/maps/CREDITS.md)
 - 连续演化选用 MIST v1.2 的 1 M☉、太阳金属丰度、无自转轨迹，接上 Bédard 等的 0.55 M☉ 厚氢层白矮星冷却模型。随站存储 1,357 个 MIST 节点和 255 个冷却节点，按有效温度匹配两条轨迹。源模型在接口处的质量、半径及中心条件略有差异。冷却表终点约 1,469 K，此后为定性推演。[采样与出处](data/stellar-track.js) · [MIST 网格](https://mist.science/model_grids.html) · [蒙特利尔冷却序列](https://www.astro.umontreal.ca/~bergeron/CoolingModels/)
 - 标准太阳径向剖面使用 BS05(OP) 的 1,268 个质量壳层，从 0.00160 至 0.98338 R☉。独立剖面仅代表当代太阳。宏观温度场按温度伪彩色编码；离子间距根据密度与主要同位素丰度估算，用简化晶格或液态分布表示核心物质。[BS05(OP) 原始表](https://www.sns.ias.edu/~jnb/SNdata/Export/BS2005/bs05op.dat) · [NIST CODATA](https://physics.nist.gov/cuu/Constants/Table/allascii.txt) · [IAEA 实验核电荷半径](https://www-nds.iaea.org/radii/)
 - 运行 `npm run check:stellar` 可复核 10,001 个时间轴位置、全部径向节点、模型接口、核素计数和离子间距换算。相邻点留一复算中，MIST 半径的中位偏差为 0.072%，最大约 28.7%；白矮星半径的最大偏差约 0.052%。这些差异反映稀疏区段对插值的敏感性，太阳未来的物理预测还取决于模型假设。

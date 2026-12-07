@@ -56,18 +56,20 @@
     "sha256": "4cc52149924abc6ae507d63032f994e1d42a55cb82c09e002d1a567ff66c23ee"
   },
   "jupiter": {
-    "source": "https://cdn.esahubble.org/archives/images/large/heic1914b.jpg",
+    "source": "https://junodownloads.s3.amazonaws.com/junocam_maps/JunoCam-global-maps_PJ1-PJ12.zip",
     "native": [
-      7200,
-      3196
+      3599,
+      1800
     ],
     "packaged": [
-      7200,
-      3600
+      3600,
+      1800
     ],
     "nativeJpegCopied": false,
-    "bytes": 11155603,
-    "sha256": "bc0c4c5341d2a94e4ed4b1b32754dd87082566706a630f91a753e64a724448a0"
+    "bytes": 2315484,
+    "sha256": "e5d5be6da03dc73ea4ff51d0beaafc905b711850858e7f69fb24c92bcb1c515f",
+    "sourceEntry": "PJ09_cyl-map.jpg",
+    "sourceSha256": "50485377a2fa23a2684cb23d22b6a530f9ccb76100ffdcebacda75005e98e31c"
   },
   "saturn": {
     "source": "https://www.solarsystemscope.com/textures/download/8k_saturn.jpg",

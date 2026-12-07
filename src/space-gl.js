@@ -33,19 +33,11 @@ float ringDensity(float r){
 }
 `;
 const bodyFragment = common+`
-uniform bool saturn; uniform bool jupiter;
+uniform bool saturn;
 uniform float ambient; uniform float atmosphere;
 void main(){
   vec3 n=normalize(local);
-  float polarLimit=.062;
-  vec2 sampleUv=jupiter?vec2(texCoord.x,clamp(texCoord.y,polarLimit,1.-polarLimit)):texCoord;
-  vec3 color=hasMap ? texture2D(atlas,sampleUv).rgb : base;
-  if(jupiter && hasMap) {
-    float edge=min(texCoord.y,1.-texCoord.y);
-    float fill=1.-smoothstep(0.,polarLimit,edge);
-    vec3 cap=texCoord.y>.5?vec3(.8627,.7647,.5529):vec3(.8118,.7373,.5647);
-    color=mix(color,cap,fill);
-  }
+  vec3 color=hasMap ? texture2D(atlas,texCoord).rgb : base;
   float incidence=dot(n,localLight);
   float limb=pow(1.-clamp(dot(normalize(norm),normalize(eye)),0.,1.),3.);
   {
@@ -156,7 +148,7 @@ export function createGpu(canvas,bodyById,invalidate) {
     const uniforms={
       atlas:{value:blank},ringMap:{value:blank},hasMap:{value:false},hasRing:{value:false},gridOn:{value:false},
       localLight:{value:new T.Vector3()},base:{value:new T.Vector3(...new T.Color(hues[i]).convertLinearToSRGB().toArray())},
-      seconds:{value:0},radiusPx:{value:0},saturn:{value:id==='saturn'},jupiter:{value:id==='jupiter'},ambient:{value:.23},atmosphere:{value:i===3 ? .76 : [7,8].includes(i) ? .35 : 0},
+      seconds:{value:0},radiusPx:{value:0},saturn:{value:id==='saturn'},ambient:{value:.23},atmosphere:{value:i===3 ? .76 : [7,8].includes(i) ? .35 : 0},
       ringInner:{value:inner},ringOuter:{value:outer}
     };
     const scene=new T.Scene(), model=new T.Group();

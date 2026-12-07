@@ -49,7 +49,7 @@ export function createSoftware(atlases,invalidate) {
   }
   function draw(ctx,item,camera,view) {
     if(item.r < .3) return;
-    const id=ids[item.i],saturn=id==='saturn',jupiter=id==='jupiter',solar=id==='sun',body=atlases[id];
+    const id=ids[item.i],saturn=id==='saturn',solar=id==='sun',body=atlases[id];
     const source=(item.useSurface?body.surfaceLayer || body.texture:body.texture) || {}, wanted=item.r*6.3;
     const level=item.hd||wanted>1150?'high':wanted>465?'medium':'low';
     const earth=id==='earth', procedural=solar||earth;
@@ -93,15 +93,9 @@ export function createSoftware(atlases,invalidate) {
           depth=Math.sqrt(1-d);
           const nx=xx+depth*F.x, ny=yy+depth*F.y, nz=zz+depth*F.z;
           const lon=(1.5-Math.atan2(nz,nx)/TAU)%1, lat=.5-Math.asin(clamp(ny,-1,1))/Math.PI;
-          const sampleLat=jupiter?clamp(lat,.062,.938):lat;
-          const p=map?4*(Math.min(map.height-1,Math.floor(sampleLat*map.height))*map.width+Math.floor(lon*map.width)):0;
+          const p=map?4*(Math.min(map.height-1,Math.floor(lat*map.height))*map.width+Math.floor(lon*map.width)):0;
           let shade=1;
           red=map?map.data[p]:base[0];green=map?map.data[p+1]:base[1];blue=map?map.data[p+2]:base[2];
-          if(jupiter&&map) {
-            const t=clamp(Math.min(lat,1-lat)/.062,0,1), w=t*t*(3-2*t);
-            const cap=lat<.5?[220,195,141]:[207,188,144];
-            red=cap[0]+(red-cap[0])*w;green=cap[1]+(green-cap[1])*w;blue=cap[2]+(blue-cap[2])*w;
-          }
           if(procedural) {
             if(solar) sampleSunSurface(nx,ny,nz,depth,item.motionSeconds,item.r,rgb);
             else earthPixel(nx,ny,nz,L.x*nx+L.y*ny+L.z*nz,depth,item.motionSeconds*.019,rgb,item.showAtmosphere,ambient,relief?.grid,L,color?.colorPixels,1/(item.r*s));

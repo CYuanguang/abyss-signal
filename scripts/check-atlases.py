@@ -27,7 +27,9 @@ for key, spec in manifest.items():
         if level == "high":
             digest = hashlib.sha256(path.read_bytes()).hexdigest()
             assert digest == spec["sha256"] and path.stat().st_size == spec["bytes"], name
-            assert width <= spec["native"][0] and width <= 8192, name
+            # The JunoCam map omits the duplicate wrap column.
+            native_width = spec["native"][0] + (1 if key == "jupiter" else 0)
+            assert width <= native_width and width <= 8192, name
         if base:
             with urlopen(urljoin(base.rstrip("/")+"/","assets/maps/"+name), timeout=15) as response:
                 assert response.status == 200 and response.read() == path.read_bytes(), name

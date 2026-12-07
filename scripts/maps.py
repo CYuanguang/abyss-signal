@@ -6,6 +6,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from zipfile import ZipFile
 from urllib.request import Request, urlopen
 from io import BytesIO
 import argparse
@@ -17,12 +18,14 @@ from PIL import Image
 
 OUTPUT = Path(__file__).resolve().parents[1] / "assets" / "maps"
 SCOPE = "https://www.solarsystemscope.com/textures/download/"
+JUNOCAM_MAP = "PJ09_cyl-map.jpg"
+JUNOCAM_SHA256 = "50485377a2fa23a2684cb23d22b6a530f9ccb76100ffdcebacda75005e98e31c"
 FILES = {
     "mercury": "https://upload.wikimedia.org/wikipedia/commons/0/04/Mercury_-_complete_mono_basemap_2500mpp_equirectangular.png",
     "venus": SCOPE + "4k_venus_atmosphere.jpg",
     "venus-surface": SCOPE + "8k_venus_surface.jpg",
     "mars": SCOPE + "8k_mars.jpg",
-    "jupiter": "https://cdn.esahubble.org/archives/images/large/heic1914b.jpg",
+    "jupiter": "https://junodownloads.s3.amazonaws.com/junocam_maps/JunoCam-global-maps_PJ1-PJ12.zip",
     "saturn": SCOPE + "8k_saturn.jpg",
     "uranus": SCOPE + "2k_uranus.jpg",
     "neptune": SCOPE + "2k_neptune.jpg",
@@ -32,15 +35,50 @@ FILES = {
 
 def fetch_resource(item, cache):
     key, url = item
-    path = cache / key
+    path = cache / (JUNOCAM_MAP if key == "jupiter" else key)
     if not path.exists():
         request = Request(url, headers={"User-Agent": "Mozilla/5.0 SolarAtlas/1.0"})
         with urlopen(request, timeout=90) as response:
             content = response.read()
+        if key == "jupiter":
+            with ZipFile(BytesIO(content)) as archive:
+                content = archive.read(JUNOCAM_MAP)
+            verify_junocam(content)
         with Image.open(BytesIO(content)) as check:
             check.verify()
         path.write_bytes(content)
+    elif key == "jupiter":
+        verify_junocam(path.read_bytes())
     return key, path
+
+
+def verify_junocam(content):
+    if hashlib.sha256(content).hexdigest() != JUNOCAM_SHA256:
+        raise ValueError("Unexpected JunoCam PJ9 source checksum")
+
+
+def prepare_junocam(image):
+    pixels = np.array(image, dtype=np.float32)
+    height, width = pixels.shape[:2]
+
+    # The PJ9 exposures differ across the ±180° meridian.
+    fade = np.cos(np.linspace(0, np.pi/2, 80, dtype=np.float32)) ** 2
+    correction = (pixels[:, -1] - pixels[:, 0]) * .5
+    pixels[:, :80] += correction[:, None, :] * fade[None, :, None]
+    pixels[:, -80:] -= correction[:, None, :] * fade[None, ::-1, None]
+
+    # Continue the adjacent colors into the incomplete polar strips.
+    for cap, rows in ((pixels, 120), (pixels[::-1], 50)):
+        edge = cap[rows].copy()
+        pole = edge.mean(axis=0)
+        weight = np.sin(np.linspace(0, np.pi/2, rows, endpoint=False, dtype=np.float32)) ** 2
+        cap[:rows] = pole + (edge - pole) * weight[:, None, None]
+
+    # The 10 pixels/degree source is one column short of a 2:1 grid.
+    if width + 1 != 2 * height:
+        raise ValueError(f"Unexpected JunoCam PJ9 grid {width} × {height}")
+    pixels = np.concatenate((pixels, pixels[:, :1]), axis=1)
+    return Image.fromarray(np.clip(pixels, 0, 255).astype(np.uint8))
 
 
 def globe_preview(key, surface, rings=None):
@@ -55,10 +93,10 @@ def globe_preview(key, surface, rings=None):
     v = -x * np.sin(angle) + y * np.cos(angle)
     z = np.sqrt(np.maximum(0, 1 - x*x - y*y))
     visible = x*x + y*y <= 1
-    tilt = np.radians(20 if rings is not None else 6)
+    tilt = np.radians(20 if rings is not None else -18 if key == "jupiter" else 6)
     latitude = np.arcsin(np.clip(v * np.cos(tilt) + z * np.sin(tilt), -1, 1))
     longitude = np.arctan2(u, z*np.cos(tilt) - v*np.sin(tilt))
-    centre = np.radians({"jupiter":-106, "mars":-52}.get(key, 0))
+    centre = np.radians({"jupiter":-92, "mars":-52}.get(key, 0))
     texture = np.asarray(surface)
     h,w = texture.shape[:2]
     tx = ((longitude + centre) / (2*np.pi) * w + w/2).astype(int) % w
@@ -87,12 +125,17 @@ def globe_preview(key, surface, rings=None):
 
 
 def build(inputs):
-    with Image.open(inputs["ring"]) as rings:
-        # This texture represents a radial profile repeated vertically.
-        ring_strip = rings.convert("RGBA").resize((8192,1),Image.Resampling.BOX)
-    for level,width in [("low",512), ("medium",2048), ("high",8192)]:
-        ring_strip.resize((width,4),Image.Resampling.LANCZOS).save(OUTPUT / f"ring-{level}.png")
+    ring_strip = None
+    manifest = OUTPUT / "atlas-sources.json"
     report = {}
+    if "ring" in inputs:
+        with Image.open(inputs["ring"]) as rings:
+            # This texture represents a radial profile repeated vertically.
+            ring_strip = rings.convert("RGBA").resize((8192,1),Image.Resampling.BOX)
+        for level,width in [("low",512), ("medium",2048), ("high",8192)]:
+            ring_strip.resize((width,4),Image.Resampling.LANCZOS).save(OUTPUT / f"ring-{level}.png")
+    elif manifest.exists():
+        report = json.loads(manifest.read_text(encoding="utf-8"))
     for key, path in inputs.items():
         if key == "ring":
             continue
@@ -100,10 +143,10 @@ def build(inputs):
             native_size, source_format = original.size, original.format
             image = original.convert("RGB")
         if key == "jupiter":
-            # OPAL observes to about ±80°. Keep missing latitudes visibly empty.
-            canvas = Image.new("RGB", (image.width, image.width//2), (23,24,26))
-            canvas.paste(image, (0,(canvas.height-image.height)//2))
-            image = canvas
+            image = prepare_junocam(image)
+            image.resize((2048,1024),Image.Resampling.LANCZOS).save(
+                OUTPUT / "jupiter-compact.webp", quality=87, method=6
+            )
         for level,width in [("low",512), ("medium",min(1536,image.width)), ("high",min(8192,image.width))]:
             surface = image if width == image.width else image.resize((width,width//2),Image.Resampling.LANCZOS)
             output = OUTPUT / f"{key}-{level}.jpg"
@@ -112,7 +155,7 @@ def build(inputs):
                 # Do not re-encode an already-compressed native RGB atlas.
                 shutil.copyfile(path, output)
             elif level == "high":
-                # Mercury is a grayscale mosaic; Jupiter must be pole-padded.
+                # Preserve the grayscale encoding of the Mercury mosaic.
                 if key == "mercury": surface = surface.convert("L")
                 surface.save(output, quality=97, subsampling=0, optimize=True)
             else:
@@ -123,6 +166,8 @@ def build(inputs):
                     "nativeJpegCopied":direct, "bytes":output.stat().st_size,
                     "sha256":hashlib.sha256(output.read_bytes()).hexdigest()
                 }
+        if key == "jupiter":
+            report[key].update(sourceEntry=JUNOCAM_MAP, sourceSha256=JUNOCAM_SHA256)
         preview = image.resize((1024,512),Image.Resampling.LANCZOS)
         if key != "venus-surface":
             globe_preview(key,preview,ring_strip if key=="saturn" else None)
@@ -133,13 +178,15 @@ def build(inputs):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cache",type=Path,help="Use a persistent local download cache")
+    parser.add_argument("--jupiter-only", action="store_true", help="Rebuild only the JunoCam textures")
     args = parser.parse_args()
     OUTPUT.mkdir(exist_ok=True,parents=True)
     with TemporaryDirectory() as work:
         cache = args.cache or Path(work)
         cache.mkdir(exist_ok=True,parents=True)
         with ThreadPoolExecutor(3) as pool:
-            inputs = dict(pool.map(lambda item: fetch_resource(item,cache),FILES.items()))
+            sources = (("jupiter", FILES["jupiter"]),) if args.jupiter_only else FILES.items()
+            inputs = dict(pool.map(lambda item: fetch_resource(item,cache),sources))
         build(inputs)
 
 

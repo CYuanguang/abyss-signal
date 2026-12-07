@@ -6,7 +6,7 @@ export const sources = {
   scope: 'https://www.solarsystemscope.com/textures/',
   mercury: 'https://commons.wikimedia.org/wiki/File:Mercury_-_complete_mono_basemap_2500mpp_equirectangular.png',
   earth: 'https://science.nasa.gov/earth/earth-observatory/the-blue-marble-true-color-global-imagery-at-1km-resolution/',
-  jupiter: 'https://esahubble.org/images/heic1914b/',
+  jupiter: 'https://britastro.org/section_information_/jupiter-section-overview/results-from-juno-2016-2017-perijoves-1-10/juno-at-perijove-9-part-i-global-maps',
   license: 'https://creativecommons.org/licenses/by/4.0/',
 };
 
@@ -57,9 +57,11 @@ const mapInfo = {
     note:'可见的是遮蔽地表的云层。对比度与色调为辨识云纹而增强。' },
   mars: { width:8192, kind:'地貌外观重建', band:scopeBand, coverage:globalMap,
     note:'原作者以 NASA 地形和影像为基础调整颜色并填补缺口，文件像素数代表显示采样密度。' },
-  jupiter: { width:7200, source:sources.jupiter, kind:'实测影像拼接', band:'Hubble WFC3 · 395 / 502 / 631 nm', coverage:'南纬约 80° 至北纬约 80°',
-    credit:'NASA, ESA, A. Simon (Goddard Space Flight Center), and M.H. Wong (University of California, Berkeley) · CC BY 4.0',
-    note:'OPAL 于 2019 年 6 月 27 日取得的云图。原图 7,200 × 3,196 像素；渲染时用邻近高纬颜色渐变补足两极缺测区，以避免黑块。极点附近是示意，不是实拍。' },
+  jupiter: { width:3600, source:sources.jupiter, kind:'朱诺号实拍云图拼接', band:'JunoCam · 可见光 RGB', coverage:'360° 经度，极点附近以邻近云色补齐',
+    credit:'NASA / JPL / SwRI / MSSS / Gerald Eichstädt / John Rogers · CC BY',
+    license:'https://britastro.org/section_information_/jupiter-section-overview/junocam-global-maps',
+    compact:'./assets/maps/jupiter-compact.webp', compactWidth:2048,
+    note:'2017 年 10 月 24 日朱诺号第 9 次近掠（PJ9）的进场和离场影像，拼成等距圆柱云图。影像已做色彩和对比度调整，另平滑了经度接缝。两极缺测带以相邻高纬颜色补齐。' },
   saturn: { width:4096, kind:'云层外观重建', band:scopeBand, coverage:'全球云顶；主环径向截面',
     note:'星环依径向亮度纹理绘制。光照与环影由模型计算，颜色和透明度用于表现分带。' },
   uranus: { width:2048, kind:'云层外观重建', band:scopeBand, coverage:'全球云顶',
@@ -84,7 +86,7 @@ export const bodies = catalog.map(([id, name, en, type, color, diameterKm, equat
       ...info, height:info.width / 2,
       low:prefix+'low.jpg', medium:prefix+'medium.jpg', high:prefix+'high.jpg',
       lowWidth:512, mediumWidth:1536,
-      ...(['mercury','jupiter','mars'].includes(id) ? {compact:prefix+'compact.webp', compactWidth:4096} : {}),
+      ...(['mercury','mars'].includes(id) ? {compact:prefix+'compact.webp', compactWidth:4096} : {}),
       ...(id==='mercury' ? {license:sources.mercury} : {}),
     } : null,
   };

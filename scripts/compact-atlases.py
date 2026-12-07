@@ -3,7 +3,7 @@ from pathlib import Path
 from PIL import Image
 
 root = Path(__file__).resolve().parents[1] / 'assets' / 'maps'
-for name in ('mercury', 'mars', 'jupiter', 'venus-surface'):
+for name in ('mercury', 'mars', 'venus-surface'):
     full = root / f'{name}-high.jpg'
     compact = root / f'{name}-compact.webp'
     with Image.open(full) as original:

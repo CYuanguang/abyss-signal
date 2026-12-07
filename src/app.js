@@ -896,7 +896,7 @@ scene=createSpace($('#scene'),{
       if(metric.textContent!==text)metric.textContent=text;
     }
     const foot=$('#footer-note');
-    const note=id===blackHole.id?'TON 618 · 热辐射可见光模拟 · 非实拍':id==='sun'?'太阳 · 活动区、日珥与日冕为示意结构':id==='earth'?'地球 · NOAA 高程与 VIIRS 多日底色 · 独立云层为示意':'三维模型 · 历史底图和示意照明';
+    const note=id===blackHole.id?'TON 618 · 热辐射可见光模拟 · 非实拍':id==='sun'?'太阳 · 活动区、日珥与日冕为示意结构':id==='earth'?'地球 · NOAA 高程与 VIIRS 多日底色 · 独立云层为示意':id==='jupiter'?'木星 · 朱诺号 JunoCam · 2017-10-24':'三维模型 · 历史底图和示意照明';
     if(foot.textContent!==note)foot.textContent=note;
   }
 });
