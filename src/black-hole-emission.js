@@ -1,6 +1,6 @@
 import { cie1931 } from '../data/cie1931-5nm.js';
 
-export const INNER=6, OUTER=40, AZIMUTH_SAMPLES=1024, RADIUS_SAMPLES=640;
+export const INNER=6, OUTER=120, AZIMUTH_SAMPLES=1024, RADIUS_SAMPLES=640;
 export const QUASAR_Z=2.219;
 const G=6.67430e-11, C=299792458, SOLAR_MASS=1.98847e30, SIGMA=5.670374419e-8;
 const H=6.62607015e-34, K=1.380649e-23, TAU=2*Math.PI;
@@ -60,6 +60,15 @@ export function rayShift(invR,right,cosPitch,earth=false,ignoreLocal=false) {
   const local=ignoreLocal?1:Math.sqrt(1-3*invR)/(1+right*cosPitch*invR*Math.sqrt(invR));
   return earth?local/(1+QUASAR_Z):local;
 }
+// In Schwarzschild coordinates Q/E² = b² − (Lz/E)². The vertical
+// photon momentum at the equator is √Q/r in the co-orbiting frame.
+export function emissionCosine(invR, impactSquared, axialImpact, localShift) {
+  return clamp(localShift*invR*Math.sqrt(Math.max(0,impactSquared-axialImpact**2)),0,1);
+}
+
+// Grey electron-scattering atmosphere, normalized so 2∫ μA(μ)dμ = 1.
+export const limbDarkening = mu => .5 + .75*mu;
+
 export function displayLuma(y,ev) {
   const x=y*2**ev/1e11;
   return x/(1+x);
@@ -71,16 +80,17 @@ export function getEmission() {
   // Low-contrast, advected temperature perturbations are illustrative, not data or MHD.
   // Renormalize the azimuthal T⁴ mean so each annulus keeps its predicted flux.
   for(let j=0;j<RADIUS_SAMPLES;j++) {
-    const r=INNER+(OUTER-INNER)*j/(RADIUS_SAMPLES-1);
+    const fraction=j/(RADIUS_SAMPLES-1);
+    const r=INNER+(OUTER-INNER)*fraction*fraction;
     base[j]=diskTemperature(r);
     let norm=0;
     const log=Math.log(r), offset=j*AZIMUTH_SAMPLES;
     for(let i=0;i<AZIMUTH_SAMPLES;i++) {
-      const a=i*TAU/AZIMUTH_SAMPLES, p=a+2.2*log;
-      const v=1+.024*Math.sin(3*p+.17*r+.9*Math.sin(2*a-.35*r))
-        +.012*Math.sin(7*p-.38*r+.72*Math.cos(4*p+.91*r))
-        +.009*Math.cos(13*p+1.48*r)
-        +.005*Math.sin(19*p-.36*r)*Math.cos(4.1*r+.3*Math.sin(5*a));
+      const a=i*TAU/AZIMUTH_SAMPLES, shear=a+3.7*log;
+      const v=1+.014*Math.sin(3*shear+.21*r+.73*Math.sin(2*a+1.8*log))
+        +.012*Math.cos(5*shear-.31*r+.74*Math.sin(7*a-.23*r))
+        +.007*Math.sin(11*shear+.97*r)+.005*Math.cos(17*shear-.61*r)
+        +.0038*Math.cos(27*shear+1.3*r)+.0025*Math.sin(43*shear-2.05*r);
       field[offset+i]=v;
       norm+=v**4;
     }

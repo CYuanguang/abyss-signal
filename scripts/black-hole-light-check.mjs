@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { INNER, OUTER, BOLOMETRIC_W, diskFlux, diskTemperature, planckXYZ,
-  rayShift, displayLuma, spectralTable, temperatureIndex, getEmission,
+  rayShift, emissionCosine, limbDarkening, displayLuma, spectralTable, temperatureIndex, getEmission,
   AZIMUTH_SAMPLES, RADIUS_SAMPLES } from '../src/black-hole-emission.js';
 assert.equal(diskFlux(INNER),0);
 assert.equal(diskFlux(INNER-1),0);
@@ -11,6 +11,19 @@ const u=1/10, local=rayShift(u,0,.9), earth=rayShift(u,0,.9,true);
 assert(local<1 && Math.abs(local/earth-3.219)<1e-12);
 assert(rayShift(u,-8,.9)>rayShift(u,8,.9));
 assert.equal(rayShift(u,8,.9,false,true),1);
+assert.equal(emissionCosine(u,64,8,local),0);
+assert.ok(Math.abs(emissionCosine(u,36,0,local)-.6*local)<1e-12);
+assert.ok(emissionCosine(u,64,4,local) > emissionCosine(u,64,7,local));
+assert.ok(limbDarkening(1)>limbDarkening(0));
+// Integrate the angular law over a hemisphere with projected area weighting.
+let integrated=0;
+for(let i=0;i<1000;i++) {
+  const mu=(i+.5)/1000;
+  integrated+=2*mu*limbDarkening(mu)/1000;
+}
+assert.ok(Math.abs(integrated-1)<1e-6);
+assert.ok(diskTemperature(40)>diskTemperature(85));
+assert.ok(diskTemperature(85)>diskTemperature(OUTER));
 const warm=planckXYZ(3000), white=planckXYZ(6500), blue=planckXYZ(20000);
 assert(blue[1]>white[1] && white[1]>warm[1]);
 assert(blue[2]/blue[1]>white[2]/white[1] && white[2]/white[1]>warm[2]/warm[1]);

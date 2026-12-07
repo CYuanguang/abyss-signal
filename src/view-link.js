@@ -26,6 +26,10 @@ export function viewFragment(state) {
   if (state.mode === 'focus' && state.selected === 'venus' && state.venusLayer) params.set('layer', state.venusLayer === 'surface' ? 'surface' : 'cloud');
   if (state.mode==='focus' && ['sun','earth'].includes(state.selected) && state.showAtmosphere!==undefined) params.set('air',state.showAtmosphere?'1':'0');
   if(state.mode==='focus' && state.selected==='earth' && state.earthMap)params.set('map',mapViewParam(state.earthMap));
+  if(state.mode==='focus' && state.selected==='ton-618') {
+    if(state.tonEarth) params.set('observer','earth');
+    if(state.tonEV) params.set('ev',String(state.tonEV));
+  }
   if (state.mode === 'compare') {
     params.set('bodies', state.compare.join(','));
     params.set('size', state.compareScale);
@@ -53,6 +57,11 @@ export function readViewFragment(fragment, ids, limits) {
     if(selected==='earth') {
       const map=mapViewFromParam(params.get('map'));
       if(map)view.earthMap=map;
+    }
+    if(selected==='ton-618') {
+      if(params.get('observer')==='earth') view.tonEarth=true;
+      const ev=params.get('ev');
+      if(ev!==null && /^-?\d{1,2}(?:\.5)?$/.test(ev) && +ev>=-8 && +ev<=12) view.tonEV=+ev;
     }
     const camera = readCamera(params.get('cam'));
     if (camera) view.camera = camera;

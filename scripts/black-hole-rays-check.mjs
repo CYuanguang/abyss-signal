@@ -30,20 +30,21 @@ function turnU(b) {
   return (a+c)/2;
 }
 
-let maxError=0, maxRelativeError=0, maxSample, totals=0, squared=0;
+let maxError=0, maxRelativeError=0, maxSample, totals=0, higherOrder=0, squared=0;
 function check(b,angle,u){
   if(angle>MAX_ANGLE)return;
   const actual=ray(b,angle), error=Math.abs(actual-u);
   if(error>maxError){maxError=error;maxSample={b,angle,u,actual};}
   if(u>0)maxRelativeError=Math.max(maxRelativeError,error/u);
   squared+=error**2;totals++;
+  if(angle>2*Math.PI)higherOrder++;
 }
 
 let turningMax=0, turningCount=0;
 const impacts=[1e-8,1e-5,.002,.05,.12,.1249,.125,.1251,.2,.35,.75,1,4.7,5.7,10,MAX_B,
   ...Array.from({length:281},(_,i)=>.125+i/280*(MAX_B-.125)),
   ...Array.from({length:161},(_,i)=>CRITICAL_B-.4+i*.005),
-  ...[.05,.045,.0449,.005,.0005,.00005,.000005].flatMap(d=>[CRITICAL_B-d, CRITICAL_B+d])];
+  ...[.05,.045,.0449,.005,.002,.001999,.0005,.00005,.00001,.000005,.000001].flatMap(d=>[CRITICAL_B-d, CRITICAL_B+d])];
 for(const b of impacts){
   if(Math.abs(b-CRITICAL_B)<1e-12)continue;
   const e=1/b**2;
@@ -52,7 +53,7 @@ for(const b of impacts){
     const u=turn-t*t;return 2/Math.sqrt(turn+u-2*(turn*turn+turn*u+u*u));
   },0,Math.sqrt(turn)):0;
   if(turn && extremalAngle<=MAX_ANGLE){turningMax=Math.max(turningMax,Math.abs(ray(b,extremalAngle)-turn));turningCount++;}
-  for(const radius of [6,6.13,6.5,7.1,8.2,9.7,10.1,12,15.7,18.4,21,24,28,32,36,40]){
+  for(const radius of [6,6.13,6.5,7.1,8.2,9.7,10.1,12,15.7,18.4,21,24,28,32,36,40,60,85,106,120]){
     const u=1/radius;
     if(turn&&u>=turn)continue;
     const angle=integrate(x=>1/Math.sqrt(e-x*x+2*x**3),0,u);
@@ -65,6 +66,8 @@ console.log('Worst disk sample:',maxSample);
 assert(maxError < 8e-6);
 assert(maxRelativeError < 5e-5);
 assert(turningMax < 1e-6);
+assert(higherOrder > 0);
+console.log("Higher-order trajectory samples beyond one full orbit:",higherOrder);
 console.log(`Scattering periapses: ${turningCount}; max |Δu| ${turningMax.toExponential(4)}.`);
 
 // Exact solution on the critical separatrix, independent of quadrature and RK.

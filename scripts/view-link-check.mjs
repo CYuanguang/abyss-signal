@@ -21,6 +21,12 @@ assert.deepEqual(read(viewFragment(compare)), { ...compare, selected: undefined 
 assert.equal(read('evolution').mode, 'evolution');
 assert.deepEqual(read('ton-618'),{mode:'focus',selected:'ton-618'});
 assert.equal(read('body/ton-618').mode,'focus');
+const quasar = { ...shot, selected:'ton-618', tonEarth:true, tonEV:5.5 };
+assert.deepEqual(read(viewFragment(quasar)), quasar);
+assert.equal(read('body/ton-618?ev=-7.5').tonEV, -7.5);
+assert.equal(read('body/ton-618?ev=12.5').tonEV, undefined);
+assert.equal(read('body/ton-618?ev=3.3').tonEV, undefined);
+assert.equal(read('body/mars?observer=earth&ev=5.5').tonEarth, undefined);
 assert.equal(read('body/earth?air=0').showAtmosphere,false);
 assert.equal(read('body/mars').selected, 'mars');
 assert.equal(read('body/constructor').mode, 'overview');

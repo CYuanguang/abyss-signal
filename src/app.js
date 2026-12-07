@@ -435,10 +435,20 @@ function changeMode(mode, writeHash = true) {
   updateFooter();
   syncScene();
 }
+function setTonExposure(value) {
+  state.tonEV=value;
+  $('#ton-exposure').value=String(value);
+  $('#ton-ev').textContent=(value>0?'+':'')+value+' EV';
+}
 function route() {
-  const { mode, selected, epoch, scale, compare, compareScale, linked, camera, grid, standardLight, venusLayer, showAtmosphere, earthMap:mapLocation } =
+  const { mode, selected, epoch, scale, compare, compareScale, linked, camera, grid, standardLight, venusLayer, showAtmosphere, tonEarth, tonEV, earthMap:mapLocation } =
     readViewFragment(location.hash.slice(1), ids, limits);
   if (selected !== undefined) state.selected = selected;
+  if (selected===blackHole.id) {
+    state.tonEarth=tonEarth??false;
+    $('#ton-observer').value=state.tonEarth?'earth':'local';
+    setTonExposure(tonEV??0);
+  }
   if (compare !== undefined) state.compare = compare;
   if (compareScale !== undefined) state.compareScale = compareScale;
   if (linked !== undefined) state.linked = linked;
@@ -803,9 +813,15 @@ function wire() {
     syncScene();
   };
   $('#ton-exposure').oninput=(e)=>{
-    const v=state.tonEV=Number(e.target.value);
-    $('#ton-ev').textContent=(v>0?'+':'')+v+' EV';
+    setTonExposure(Number(e.target.value));
     syncScene();
+  };
+  $('#ton-angle').onchange=(e)=>{
+    if(!e.target.value || state.mode!=='focus' || state.selected!==blackHole.id)return;
+    const inclination=Number(e.target.value);
+    scene.setCamera({...scene.getCamera(),pitch:(90-inclination)*Math.PI/180});
+    sharedCamera=true;
+    e.target.value='';
   };
   $('#back-overview').onclick = () => changeMode('overview');
   $('#zoom-in').onclick = () => scene?.zoom(1.28);
@@ -910,6 +926,10 @@ scene=createSpace($('#scene'),{
       }
     }
     if(blackHoleFrame) {
+      const tilt=90-Math.abs(scene.getCamera().pitch)*180/Math.PI;
+      const orientation='盘轴倾角 · '+Math.max(0,tilt).toFixed(1)+'°';
+      const inclination=$('#ton-inclination');
+      if(inclination.textContent!==orientation)inclination.textContent=orientation;
       const y=blackHoleFrame.peakY, exponent=y>0?Math.floor(Math.log10(y)):0;
       const value=y>0?(y/10**exponent).toFixed(1)+' × 10'+String(exponent).replace(/[0-9]/g,d=>'⁰¹²³⁴⁵⁶⁷⁸⁹'[d])+' cd/m²':'0 cd/m²';
       const text='画面峰值亮度（模型） '+value;
@@ -917,7 +937,7 @@ scene=createSpace($('#scene'),{
       if(metric.textContent!==text)metric.textContent=text;
     }
     const foot=$('#footer-note');
-    const note=id===blackHole.id?'TON 618 · 热辐射可见光模拟 · 非实拍':id==='sun'?'太阳 · 活动区、日珥与日冕为示意结构':id==='earth'?'地球 · NOAA 高程与 VIIRS 多日底色 · 独立云层为示意':id==='jupiter'?'木星 · 朱诺号 JunoCam · 2017-10-24':id==='saturn'?'土星 · 卡西尼号 ISS 云图与星环':'三维模型 · 历史底图和示意照明';
+    const note=id===blackHole.id?'TON 618 · 广义相对论薄盘与可见光模拟':id==='sun'?'太阳 · 活动区、日珥与日冕为示意结构':id==='earth'?'地球 · NOAA 高程与 VIIRS 多日底色 · 独立云层为示意':id==='jupiter'?'木星 · 朱诺号 JunoCam · 2017-10-24':id==='saturn'?'土星 · 卡西尼号 ISS 云图与星环':'三维模型 · 历史底图和示意照明';
     if(foot.textContent!==note)foot.textContent=note;
   }
 });

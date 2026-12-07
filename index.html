@@ -194,6 +194,7 @@
           <div class="ton-heading">
             <strong>可见光模拟</strong>
             <span id="ton-luminance">亮度计算中…</span>
+            <output id="ton-inclination" aria-label="视线与盘轴夹角">盘轴倾角 · —</output>
           </div>
           <label class="ton-observer">观测位置
             <select id="ton-observer" title="改变宇宙红移，不改变镜头方向">
@@ -201,11 +202,19 @@
               <option value="earth">计入到地球的宇宙红移</option>
             </select>
           </label>
+          <label>取景
+            <select id="ton-angle">
+              <option value="">选择盘面角度</option>
+              <option value="20">盘面俯视 · 20°</option>
+              <option value="60">斜视 · 60°</option>
+              <option value="85">近侧视 · 85°</option>
+            </select>
+          </label>
           <label class="ton-exposure" for="ton-exposure">屏幕曝光
             <input id="ton-exposure" type="range" min="-8" max="12" step="0.5" value="0" />
             <output id="ton-ev" for="ton-exposure">0 EV</output>
           </label>
-          <small>颜色来自热辐射光谱。曝光只改变画面，不改变模型亮度；屏幕不能复制实际亮度。</small>
+          <small>无自旋薄盘参考模型。观测位置影响红移，屏幕曝光只改变显示亮度。</small>
         </section>
         <section class="timeline panel" aria-label="星历时间轴">
           <div class="timeline-actions">

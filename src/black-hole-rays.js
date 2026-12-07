@@ -4,13 +4,13 @@
 // See J. P. Luminet (1979), 1979A&A....75..228L, §2, and Gralla et al.
 // (2019), doi:10.1103/PhysRevD.100.024018, the Schwarzschild model.
 export const CRITICAL_B = 3 * Math.sqrt(3);
-export const MAX_B = 45;
-export const MAX_ANGLE = 2 * Math.PI;
+export const MAX_B = 124;
+export const MAX_ANGLE = 3 * Math.PI;
 // The public normalised impact coordinate still uses a uniform [0, B_SAMPLES−1] scale.
 // Internally each band gets its own lattice. Extra edge columns preserve cubic
 // interpolation across band boundaries without blending slopes on unequal lattices.
 export const B_SAMPLES = 2049;
-export const ANGLE_SAMPLES = 1025;
+export const ANGLE_SAMPLES = 1537;
 const H = MAX_ANGLE / (ANGLE_SAMPLES - 1);
 const INV_H = 1 / H;
 const HALF = H * .5;
@@ -21,11 +21,15 @@ const bands = [
   [SMALL, 1, 128],
   [1, 4.7, 384],
   [4.7, CRITICAL_B - .045, 256],
-  [CRITICAL_B - .045, CRITICAL_B + .045, 256],
-  [CRITICAL_B + .045, 5.7, 256],
+  [CRITICAL_B - .045, CRITICAL_B - .002, 160],
+  [CRITICAL_B - .002, CRITICAL_B + .002, 256],
+  [CRITICAL_B + .002, CRITICAL_B + .045, 240],
+  [CRITICAL_B + .045, 5.7, 640],
   [5.7, 10, 384],
   [10, 26, 384],
-  [26, MAX_B, 450],
+  [26, 45, 450],
+  [45, 85, 240],
+  [85, MAX_B, 180],
 ];
 let columns = 0;
 for (const band of bands) {
@@ -66,10 +70,13 @@ export function getRayTable() {
   return data;
 }
 
-function cubicB(table, i, t){
-  const p = table[i], q = table[i + 1], left = table[i - 1], right = table[i + 2];
+function cubic(p, q, left, right, t) {
   // Cubic on a uniform local lattice; the halo columns belong to the same lattice.
   return p + t * (.5 * (q - left) + t * (left - 2.5 * p + 2 * q - .5 * right + t * (.5 * (right - left) + 1.5 * (p - q))));
+}
+
+function cubicB(table, i, t) {
+  return cubic(table[i], table[i + 1], table[i - 1], table[i + 2], t);
 }
 
 export function sampleInverseRadius(table, impactCoordinate, angle){
@@ -85,7 +92,8 @@ export function sampleInverseRadius(table, impactCoordinate, angle){
     return Math.min(.5, s + b2 * s * s2 * (.25 * s - 1 / 6 + b2 * s2 * (1 / 120 - s / 24 + s2 / 28)));
   }
   const band = b < 4.7 ? bands[b < 1 ? 0 : 1] : b < CRITICAL_B + .045
-    ? bands[b < CRITICAL_B - .045 ? 2 : 3] : bands[b < 5.7 ? 4 : b < 10 ? 5 : b < 26 ? 6 : 7];
+    ? bands[b < CRITICAL_B - .045 ? 2 : b < CRITICAL_B - .002 ? 3 : b < CRITICAL_B + .002 ? 4 : 5]
+    : bands[b < 5.7 ? 6 : b < 10 ? 7 : b < 26 ? 8 : b < 45 ? 9 : b < 85 ? 10 : 11];
   const pos = (b - band[0]) * band[5];
   const cell = Math.min(band[2] - 1, Math.floor(pos));
   const x = pos - cell;
@@ -94,5 +102,7 @@ export function sampleInverseRadius(table, impactCoordinate, angle){
   const base = y * columns + band[3] + cell + 1;
   const u = cubicB(table, base, x);
   const v = cubicB(table, base + columns, x);
-  return Math.max(0, Math.min(.5, u + (yPos - y) * (v - u)));
+  const previous = y === 0 ? -v : cubicB(table, base - columns, x);
+  const next = y === ANGLE_SAMPLES - 2 ? 2*v-u : cubicB(table, base + 2*columns, x);
+  return Math.max(0, Math.min(.5, cubic(u, v, previous, next, yPos-y)));
 }
