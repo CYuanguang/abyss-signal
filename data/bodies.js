@@ -84,6 +84,7 @@ export const bodies = catalog.map(([id, name, en, type, color, diameterKm, equat
       ...info, height:info.width / 2,
       low:prefix+'low.jpg', medium:prefix+'medium.jpg', high:prefix+'high.jpg',
       lowWidth:512, mediumWidth:1536,
+      ...(['mercury','jupiter','mars'].includes(id) ? {compact:prefix+'compact.webp', compactWidth:4096} : {}),
       ...(id==='mercury' ? {license:sources.mercury} : {}),
     } : null,
   };
@@ -100,6 +101,7 @@ bodyById.saturn.ring = {
 bodyById.venus.surfaceLayer = {
   width:8192, height:4096, lowWidth:512, mediumWidth:1536,
   low:'./assets/maps/venus-surface-low.jpg', medium:'./assets/maps/venus-surface-medium.jpg', high:'./assets/maps/venus-surface-high.jpg',
+  compact:'./assets/maps/venus-surface-compact.webp', compactWidth:4096,
   source:sources.scope, license:sources.license, credit:scopeCredit,
   kind:'地表外观重建', band:'雷达地貌示意着色，非可见光', coverage:globalMap,
   note:'移除云层后展示的地貌纹理，经着色以辨识地形。雷达反射不等于岩石的真实颜色；本层不是光学照片。',

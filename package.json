@@ -10,6 +10,7 @@
   "scripts": {
     "start": "node scripts/server.mjs",
     "check": "node scripts/ephemeris.mjs check",
-    "check:stellar": "node scripts/stellar-check.mjs"
+    "check:stellar": "node scripts/stellar-check.mjs && node scripts/solar-evolution-analytics-check.mjs && node scripts/solar-lab-tools-check.mjs && node scripts/observation-scale-check.mjs && node scripts/solar-story-check.mjs && node scripts/material-texture-check.mjs",
+    "check:earth": "node scripts/earth-relief-check.mjs && node scripts/earth-color-check.mjs && node scripts/earth-map-check.mjs && node scripts/earth-atmosphere-check.mjs"
   }
 }

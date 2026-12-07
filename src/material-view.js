@@ -1,3 +1,4 @@
+import { phaseTexture,phaseTextureKind,textureStyles } from './material-texture.js';
 import { isotopes, materialSources, materialFacts, metricLength } from './material-data.js';
 export { materialFacts, materialSources, isotopes, metricLength } from './material-data.js';
 
@@ -99,7 +100,7 @@ function background(ctx, w, h, cx, cy, tone) {
 }
 function sampleCube(ctx, facts, view) {
   const { w, h, cx, cy, project, fov } = view;
-  const edge = Math.min(w * 0.31, h * 0.41);
+  const edge = view.edgePx ?? Math.min(w * 0.31, h * 0.41);
   const sideMeters = (fov * edge) / w;
   const corners = [];
   for (const z of [-0.5, 0.5])
@@ -127,12 +128,29 @@ function sampleCube(ctx, facts, view) {
     ctx.beginPath();
     pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
     ctx.closePath();
-    ctx.fillStyle = alpha(tone, 0.04 + (z + 2) * 0.022);
+    if(view.texture&&z>1e-8){
+      const [a,b,,d]=pts;
+      ctx.save();ctx.clip();
+      ctx.transform(b.x-a.x,b.y-a.y,d.x-a.x,d.y-a.y,a.x,a.y);
+      const tex=view.texture, part=tex.width/2, offset=z>1.7?0:part*.64;
+      ctx.drawImage(tex,offset,tex.height*.12,part,tex.height*.72,0,0,1,1);
+      ctx.restore();
+      ctx.fillStyle=alpha('#06101a',clamp(.68-.24*z,.08,.62));
+      ctx.fill();
+      ctx.strokeStyle='#cfe0e38c';ctx.lineWidth=.9;ctx.stroke();
+      continue;
+    }
+    if(view.texture)continue;
+    const light=ctx.createLinearGradient(cx-edge,cy-edge,cx+edge,cy+edge);
+    light.addColorStop(0,alpha(tone,0.24+(z+2)*.026));
+    light.addColorStop(1,alpha(tone,0.05+(z+2)*.016));
+    ctx.fillStyle=light;
     ctx.fill();
-    ctx.lineWidth = 0.85;
-    ctx.strokeStyle = alpha(tone, 0.46);
+    ctx.lineWidth = z>0 ? 1.15 : .75;
+    ctx.strokeStyle = alpha(tone, z>0 ? .83 : .42);
     ctx.stroke();
   }
+  if(view.inspection)return sideMeters;
   const corner = corners.reduce((a, b) => (a.x > b.x ? a : b));
   const panelX = w < 430 ? 14 : Math.min(w - 167, Math.max(w * 0.68, corner.x + 18));
   if (w >= 430) {
@@ -204,7 +222,7 @@ function ionSlice(ctx, facts, view) {
       for (let i = -bound; i <= bound; i++) {
         const sites = lattice ? 2 : 1;
         for (let site = 0; site < sites; site++) {
-          if (!i && !j && !k && !site) continue;
+          if (!view.inspection && !i && !j && !k && !site) continue;
           const pos = (v, n) => unit * (v + (lattice ? site * 0.5 : hash(i, j, k, n) - 0.5));
           const p = project(pos(i, 1), pos(j, 2), pos(k, 3));
           if (Math.abs(p.z) > depthCut) continue;
@@ -245,17 +263,70 @@ function ionSlice(ctx, facts, view) {
             cy - a.y * step,
             cx + b.x * step,
             cy - b.y * step,
-            '#95cacb65',
-            0.8,
+            '#a8dce2c2',
+            1.05,
           );
         }
     }
     ctx.setLineDash([]);
+    if(view.inspection){
+      const center=project(unit*.5,unit*.5,unit*.5);
+      ctx.strokeStyle='#c7eff2';ctx.lineWidth=1;
+      ctx.beginPath();ctx.arc(cx+center.x*step,cy-center.y*step,4.6,0,tau);ctx.stroke();
+    }
   }
   // Neutralizing electrons are delocalized; no electron orbital paths are drawn.
-  if (dots.length) {
+  if (dots.length && !view.inspection) {
     bead(ctx, cx, cy, radius * 1.24, isotopes[facts.species].color, 1);
   }
+}
+function drawBulkInspection(ctx,facts,view,kind,high) {
+  const {w,h,fov,project}=view;
+  const left=Math.round(w*.45), gap=10;
+  const x=left+gap,y=64,pw=w-x-13,ph=Math.max(72,h-124);
+  const icx=x+pw*.5,icy=y+ph*.51;
+  const ccx=left*.5,ccy=y+ph*.48, edgePx=Math.min(left*.53,ph*.54,152);
+  const texture=kind?phaseTexture(kind,high):null;
+  const side=sampleCube(ctx,facts,{...view,cx:ccx,cy:ccy,edgePx,inspection:true,texture});
+  const point={x:ccx+edgePx*.23,y:ccy-edgePx*.08};
+  ctx.strokeStyle='#d9e4c4';ctx.lineWidth=1;
+  ctx.strokeRect(point.x-5,point.y-5,10,10);
+  if(facts.spacingM){
+    ctx.setLineDash([3,4]);line(ctx,point.x+5,point.y,x,icy,'#d9e4c48d');ctx.setLineDash([]);
+  }
+  label(ctx,ccx,61,'连续介质取样','#deebee',11,'center');
+  label(ctx,ccx,Math.min(h-60,ccy+edgePx*.89),'边长 '+metricLength(side),'#b8ccda',10,'center');
+  if(facts.density)
+    label(ctx,ccx,Math.min(h-46,ccy+edgePx*.89+15),numberLabel(facts.density*1000*side**3)+' kg','#b8ccda',10,'center');
+  ctx.fillStyle='#0c1520';ctx.fillRect(x,y,pw,ph);
+  if(texture){
+    ctx.save(); ctx.beginPath();ctx.rect(x+1,y+1,pw-2,ph-2);ctx.clip();
+    const zoom=Math.max(pw/texture.width,ph/texture.height);
+    const tw=texture.width*zoom,th=texture.height*zoom;
+    ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
+    ctx.drawImage(texture,x+(pw-tw)/2,y+(ph-th)/2,tw,th);
+    ctx.fillStyle='#0b131ee8';ctx.fillRect(x,y,pw,23);
+    label(ctx,x+8,y+12,'推测纹路 · 无物理标尺','#ebf2f5',pw<181?9.5:11);
+    ctx.restore();
+  }else if(facts.spacingM){
+    ctx.save();ctx.beginPath();ctx.rect(x+1,y+1,pw-2,ph-2);ctx.clip();
+    ctx.translate(x,y);
+    const insetFov=facts.spacingM*(pw<210?8:10);
+    const small={w:pw,h:ph,cx:pw*.5,cy:ph*.51,fov:insetFov,project,inspection:true};
+    if(view.electrons){
+      const g=gradient(ctx,small.cx,small.cy,Math.max(pw,ph)*.67,[[0,'#426c9b72'],[.63,'#304d7b42'],[1,'#1b2c4d18']]);
+      ctx.fillStyle=g;ctx.fillRect(0,0,pw,ph);
+    }
+    ionSlice(ctx,facts,small);
+    ctx.fillStyle='#0b131edb';ctx.fillRect(0,0,pw,21);ctx.fillRect(0,ph-32,pw,32);
+    label(ctx,7,11,'离子放大窗 · 独立标尺','#e3edf8',pw<181?9:11);
+    scaleBar(ctx,small);
+    ctx.restore();
+  }else{
+    label(ctx,icx,icy,'没有离子数密度数据','#c6d3db',10,'center');
+  }
+  ctx.strokeStyle='#4d6378';ctx.lineWidth=1;ctx.strokeRect(x+.5,y+.5,pw-1,ph-1);
+  label(ctx,icx,h-48,kind?textureStyles[kind].title:facts.crystalline?'虚线：晶胞 · 圆圈：体心':facts.spacingM?'离子点经放大 · 示意配色':'不补画未知结构','#b4c7d4',10,'center');
 }
 function nucleusConstituents(a) {
   if (a === 1) return [[0, 0, 0, true]];
@@ -418,9 +489,10 @@ function nucleusInset(ctx, facts, view) {
   ctx.restore();
   label(ctx, cx, y + size + 6, '全核定位框', '#b4c7cf', 10, 'center');
 }
-function draw(ctx, w, h, model, angles) {
+function draw(ctx, w, h, model, angles, high=false) {
   const facts = materialFacts(model);
   const fov = 10 ** model.logMeters;
+  const kind=facts.mode==='bulk'&&model.display!=='particles' ? phaseTextureKind(facts,model.sample) : null;
   const view = {
     w,
     h,
@@ -428,6 +500,7 @@ function draw(ctx, w, h, model, angles) {
     cy: h * 0.49,
     project: rotation(...angles),
     fov,
+    electrons: model.electrons!==false,
   };
   const { cx, cy } = view;
   const ionWidths = facts.spacingM ? fov / facts.spacingM : null;
@@ -437,18 +510,23 @@ function draw(ctx, w, h, model, angles) {
       : clamp((Math.log10(ionWidths) - 0.99) / 0.4, 0, 1);
   const nuclearRadius = ((facts.rmsRadiusFm * 1e-15) / fov) * w;
   const isNuclear = facts.mode === 'nuclear';
-  const dominant = ids.find((id, i) => facts.ionWeights[i] === Math.max(...facts.ionWeights));
-  const tone = isNuclear ? '#987f86' : isotopes[dominant || facts.species].color;
+  const tone = isNuclear ? '#987f86' : '#627681';
   background(ctx, w, h, cx, cy, tone);
-  if (large > 0) {
+  if (facts.mode==='bulk') {
+    drawBulkInspection(ctx,facts,view,kind,high);
+  } else if (large > 0) {
     ctx.save();
     ctx.globalAlpha = large;
     sampleCube(ctx, facts, view);
     ctx.restore();
   }
-  if (large < 1) {
+  if (facts.mode!=='bulk' && large < 1) {
     ctx.save();
     ctx.globalAlpha = 1 - large;
+    if(view.electrons&&!isNuclear&&facts.spacingM){
+      ctx.fillStyle=gradient(ctx,cx,cy,Math.max(w,h)*.55,[[0,'#426c9b58'],[.6,'#284d8543'],[1,'#263b6b00']]);
+      ctx.fillRect(0,0,w,h);
+    }
     ionSlice(ctx, facts, view);
     selectedNucleus(ctx, facts, view);
     ctx.restore();
@@ -457,7 +535,7 @@ function draw(ctx, w, h, model, angles) {
   const title = isNuclear
     ? facts.speciesLabel + ' · 原子核结构'
     : large > 0.5
-      ? '中心物质 · 连续介质'
+      ? kind ? '中心物质 · 推测材质' : '中心物质 · 连续介质'
       : facts.crystalline
         ? '中心固相 · 晶格示意'
         : '局部等离子体 · 离子薄层';
@@ -470,7 +548,7 @@ function draw(ctx, w, h, model, angles) {
   if (isNuclear)
     legend = nuclearRadius < 9 ? '十字标记定位选定核素' : '橙色 p⁺ 质子  ·  蓝色 n 中子';
   else if (large > 0.5)
-    legend = facts.density ? '网格表示中心条件下的取样体元' : '中心密度未定 · 体元几何示意';
+    legend = kind?'推测纹路与色调 · 非实拍':facts.density ? '左：体元主标尺 · 右：离子近观' : '密度未定 · 体元几何示意';
   else if (facts.crystalline) legend = '晶胞虚线 · 碳青色 / 氧紫色 · 电子背景蓝色';
   else legend = '离子点径放大 · 电子背景蓝色';
   const legendWidth = w < 410 ? w - 109 : w - 150;
@@ -510,7 +588,7 @@ export function createMaterialView(container, { onZoom } = {}) {
     if (destroyed || !canvas.clientWidth || !canvas.clientHeight) return;
     const w = canvas.clientWidth,
       h = canvas.clientHeight,
-      dpr = Math.min(devicePixelRatio || 1, 2);
+      dpr = Math.min(devicePixelRatio || 1, 3, Math.sqrt(5000000/(w*h)));
     const width = Math.round(w * dpr),
       height = Math.round(h * dpr);
     if (canvas.width !== width || canvas.height !== height) {
@@ -518,7 +596,7 @@ export function createMaterialView(container, { onZoom } = {}) {
       canvas.height = height;
     }
     const ctx = canvas.getContext('2d');
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.setTransform(width/w, 0, 0, height/h, 0, 0);
     const facts = draw(ctx, w, h, model, rotationAngles);
     const src =
       facts.mode === 'nuclear'
@@ -526,8 +604,9 @@ export function createMaterialView(container, { onZoom } = {}) {
         : { label: model.sample?.provenance, url: model.sample?.sourceUrl };
     reference.href = src.url || materialSources.crystallization.url;
     reference.title = src.label || '碳氧物质结晶模型';
-    const summary =
-      facts.phase + '，视场宽 ' + metricLength(10 ** model.logMeters) + '。' + facts.observation;
+    const kind=facts.mode==='bulk'&&model.display!=='particles'?phaseTextureKind(facts,model.sample):null;
+    const summary = facts.phase + '，视场宽 ' + metricLength(10 ** model.logMeters) + '。'
+      + (kind ? textureStyles[kind].description : facts.observation);
     if (summary !== lastLabel) {
       canvas.setAttribute('aria-label', summary);
       lastLabel = summary;
@@ -608,6 +687,17 @@ export function createMaterialView(container, { onZoom } = {}) {
       if (Number.isFinite(next.logMeters))
         model = { ...model, ...next, logMeters: clamp(next.logMeters, -15, 11.5) };
       invalidate();
+    },
+    async exportPng() {
+      const w=canvas.clientWidth,h=canvas.clientHeight;
+      if(!w||!h)throw new Error('No visible material view');
+      const dpr=Math.min(3840/Math.max(w,h),Math.sqrt(8300000/(w*h)));
+      const target=document.createElement('canvas');
+      target.width=Math.round(w*dpr);target.height=Math.round(h*dpr);
+      const ctx=target.getContext('2d');ctx.setTransform(target.width/w,0,0,target.height/h,0,0);
+      draw(ctx,w,h,model,rotationAngles,true);
+      const blob=await new Promise(resolve=>target.toBlob(resolve,'image/png'));
+      return {blob,width:target.width,height:target.height};
     },
     destroy() {
       destroyed = true;

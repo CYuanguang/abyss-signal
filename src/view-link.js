@@ -1,3 +1,4 @@
+import { mapViewFromParam, mapViewParam } from './earth-map.js';
 const modes = ['overview', 'compare', 'accuracy', 'evolution'];
 const scales = ['observation', 'true'];
 const compareScales = ['physical', 'equal'];
@@ -24,6 +25,7 @@ export function viewFragment(state) {
   }
   if (state.mode === 'focus' && state.selected === 'venus' && state.venusLayer) params.set('layer', state.venusLayer === 'surface' ? 'surface' : 'cloud');
   if (state.mode==='focus' && ['sun','earth'].includes(state.selected) && state.showAtmosphere!==undefined) params.set('air',state.showAtmosphere?'1':'0');
+  if(state.mode==='focus' && state.selected==='earth' && state.earthMap)params.set('map',mapViewParam(state.earthMap));
   if (state.mode === 'compare') {
     params.set('bodies', state.compare.join(','));
     params.set('size', state.compareScale);
@@ -48,6 +50,10 @@ export function readViewFragment(fragment, ids, limits) {
   if (mode === 'focus') {
     const air=params.get('air');
     if (['earth','sun'].includes(selected) && (air==='0' || air==='1')) view.showAtmosphere=air==='1';
+    if(selected==='earth') {
+      const map=mapViewFromParam(params.get('map'));
+      if(map)view.earthMap=map;
+    }
     const camera = readCamera(params.get('cam'));
     if (camera) view.camera = camera;
     const layer = params.get('layer');

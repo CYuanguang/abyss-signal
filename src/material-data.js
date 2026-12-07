@@ -8,6 +8,8 @@ export const materialSources = {
     url: 'https://physics.nist.gov/cuu/Constants/Table/allascii.txt',
   },
   radii: { label: 'IAEA · Angeli & Marinova', url: 'https://www-nds.iaea.org/radii/' },
+  gaiaCrystal: { label: 'Gaia 白矮星结晶证据', url: 'https://www.nature.com/articles/s41586-018-0791-x' },
+  coPhase: { label: '碳氧离子固液相模拟', url: 'https://doi.org/10.1103/PhysRevLett.104.231101' },
   crystallization: {
     label: '白矮星碳氧结晶模型',
     url: 'https://doi.org/10.1051/0004-6361/202452021',
@@ -89,15 +91,20 @@ export function materialFacts({ logMeters = -13.8, stageIndex = 0, sample = {}, 
     density && supplied ? ((density * 1000) / massUnitKg) * electronWeight : null;
   const spacingM = ionDensity ? 1 / Math.cbrt(ionDensity) : null;
   const crystal = sample?.crystallizedFraction;
-  const crystalline = Number.isFinite(crystal) && crystal > 0;
+  const crystalline = sample?.branch === 'bedard' && Number.isFinite(crystal) && crystal > 0;
   const hypothetical = stageIndex >= 8 || sample?.branch === 'theory';
   const crystalUnknown = hypothetical && !Number.isFinite(crystal);
+  const temp = positive(sample?.coreTempK) ? sample.coreTempK : null;
+  const x = electronDensity ? (1.054571817e-34*Math.cbrt(3*Math.PI**2*electronDensity))/(9.1093837139e-31*299792458) : null;
+  const fermiK = x===null ? null : (9.1093837139e-31*299792458**2/1.380649e-23)*(x*x/(Math.hypot(1,x)+1));
+  const fermiRatio = fermiK && temp ? temp/fermiK : null;
+  const thermalPeakM = temp ? 2.897771955e-3 / temp : null;
   const phase = hypothetical
     ? '极冷简并遗骸（理论）'
     : crystalline
       ? '中心晶化离子 · 简并电子'
       : stageIndex >= 4
-        ? '碳氧离子液体 · 简并电子'
+        ? '碳氧离子流体 · 简并电子'
         : stageIndex === 2
           ? '致密氦等离子体'
           : '高温电离等离子体';
@@ -117,7 +124,7 @@ export function materialFacts({ logMeters = -13.8, stageIndex = 0, sample = {}, 
       ? '核子位置与配色为组成示意。虚线半径描述电荷分布的均方根尺度，核电荷分布向外逐渐减弱。'
       : mode === 'ions'
         ? '点为放大显示的离子位置示意。间距取四种主要核素的数密度估算，电子用连续背景表示。'
-        : '宏观体元以中心条件近似均匀。随视场变化按体积换算质量与离子数。';
+        : '透明立方体是取样边界，不是固体。右侧把其中的局部放大到离子间距，使用独立标尺。';
   return {
     species: id,
     speciesLabel: isotope.name,
@@ -131,6 +138,8 @@ export function materialFacts({ logMeters = -13.8, stageIndex = 0, sample = {}, 
     spacingM,
     ionDensity,
     electronDensity,
+    fermiRatio,
+    thermalPeakM,
     phase,
     crystalline,
     crystalUnknown,

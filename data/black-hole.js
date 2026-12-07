@@ -20,9 +20,9 @@ export const blackHole = {
     { label: '无自旋视界半径', value: '约 800 / 1,300', unit: 'AU' },
     { label: '视界半径 ÷ 日海平均距离', value: '约 27 / 43', unit: '倍' },
     { label: '光谱红移', value: '2.219', unit: '（无量纲）' },
-    { label: '模型发光盘半径', value: '6–22', unit: 'GM/c²' }
+    { label: '模型发光盘半径', value: '6–40', unit: 'GM/c²' }
   ],
-  observationNote: '广义相对论薄盘示意。按无自旋时空积分光路并计算前两次盘面交点，橙金色代表相对亮度。盘的朝向、发光纹理和运动速度供演示使用。标准光照显示均匀方向发射，网格标出盘面方位和半径。',
+  observationNote: '广义相对论薄盘示意。按无自旋时空积分光路并计算前两次盘面交点，用 Page–Thorne 薄盘计算温度，再按普朗克光谱和 CIE 1931 人眼响应计算可见光颜色及亮度。总辐射功率约 1.43 × 10⁴¹ W，取 Shemmer 等测得的 510 nm 单色光度乘以 7，属于估算。默认有引力红移及轨道多普勒频移；地球模式另计入宇宙红移 z = 2.219。外围渐隐是取景处理，盘面微扰为示意；没有模拟谱线、尘埃、日冕或真实自旋。',
   scaleNote: '两组尺度依次对应 Ge 等（2019）和 Shemmer 等（2004）的光谱质量估计。无自旋视界半径为 2GM/c²，远处观察者的光子捕获临界线半径为 3√3 GM/c²。画面尺度采用第一组质量。质量估计随光谱标定而异，其他候选者的模型估值也有较大不确定性。',
   diameterKm: 4 * referenceRgKm,
   shadowDiameterKm: 6 * Math.sqrt(3) * referenceRgKm,
@@ -30,6 +30,9 @@ export const blackHole = {
     { label: 'Ge 等（2019）· 类星体光谱与质量估计', url: 'https://arxiv.org/abs/1903.08830' },
     { label: 'Shemmer 等（2004）· 表 2，TON 618', url: 'https://arxiv.org/abs/astro-ph/0406559' },
     { label: 'Luminet（1979）· 无自旋黑洞薄盘成像', url: 'https://articles.adsabs.harvard.edu/pdf/1979A%26A....75..228L' },
+    { label: 'Gralla 等（2019）· 临界线、透镜环与光子环', url: 'https://doi.org/10.1103/PhysRevD.100.024018' },
+    { label: 'Page 与 Thorne（1974）· 相对论薄盘通量', url: 'https://doi.org/10.1086/152990' },
+    { label: 'CIE 1931 标准观察者 · 可见光配色函数', url: 'https://doi.org/10.25039/CIE.DS.xvudnb9b' },
     { label: 'Brockamp 等（2016）· 星系团中心黑洞模型', url: 'https://doi.org/10.1051/0004-6361/201526873' }
   ]
 };

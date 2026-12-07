@@ -4,12 +4,14 @@ import { loadEphemeris, stateAt, auKm, limits } from '../data/ephemeris.js';
 import { createSpace } from './space.js';
 import { icon, fillIcons } from './icons.js';
 import { viewFragment, readViewFragment } from './view-link.js';
+import { MAP_TRIGGER, mapFromCamera, cameraFromMap, createEarthMap } from './earth-map.js';
 import { zoomLayer, ZOOM_DETAIL_AT } from './zoom-layer.js';
 const observable = [...bodies, blackHole];
 const bodyById = {...solarBodies, [blackHole.id]:blackHole};
 const layered = id => id==='sun' || id==='earth';
 const modeled = id => layered(id) || id===blackHole.id;
 let previewScene, previewHost;
+let earthMap=null,earthMapOpening=false,mapTicket=0;
 let evolutionModule;
 let evolutionRequest;
 
@@ -65,6 +67,8 @@ const state = {
   grid: false,
   quality: loadQuality(),
   standardLight: false,
+  tonEarth:false,
+  tonEV:0,
   showAtmosphere: true,
   spin: false,
   showLabels: true,
@@ -87,7 +91,7 @@ function message(text) {
 }
 async function shareView() {
   const url = new URL(location.href);
-  url.hash = viewFragment({ ...state, camera: state.mode === 'focus' ? scene?.getCamera() : undefined });
+  url.hash = viewFragment({ ...state, camera: state.mode === 'focus' ? scene?.getCamera() : undefined, earthMap:earthMap?.current() });
   try {
     await navigator.clipboard.writeText(url.href);
     message('已复制观测链接');
@@ -105,9 +109,10 @@ function openDialog(title, content) {
   $('#details').showModal();
 }
 
+const earthPlaces={tibet:[88.5,32.5],andes:[-67.5,-21],greenland:[-42,72],pacific:[-145,0],deadSea:[35.45,31.5]};
 const modelInfo={
-  earth:{summary:'山脊、谷地和海底深度取自 NOAA ETOPO 2022。高清地形的采样间距为 3 角分，赤道附近约 5.6 km。海岸与内陆湖岸取自 Natural Earth 1∶1000 万矢量。地表按生态区与高度着色，独立云层为示意。',
-    links:[['https://www.ncei.noaa.gov/products/etopo-global-relief-model','NOAA ETOPO 2022'],['https://www.naturalearthdata.com/downloads/10m-physical-vectors/','Natural Earth 陆地与湖泊'],['./data/earth-biomes.md','生态区着色资料'],['./data/earth-relief/README.md','地形数据分辨率与校验'],['./data/earth-land.md','海岸线来源与处理'],['https://epic.gsfc.nasa.gov/','EPIC 观测资料'],[sources.physical,'JPL 物理参数']]},
+  earth:{summary:'海岸线来自 Natural Earth；起伏与中心高程来自 NOAA ETOPO 2022 冰面版全球高程。近观随设备能力和倍率切换网格，最高 7200 × 3600（3 角分）。陆地优先采用近期 NOAA-21 / VIIRS 多日真彩影像，缺测回退为地形着色。影像可能有残云，独立云层不代表所选日期的天气。',
+    links:[['https://www.naturalearthdata.com/downloads/50m-physical-vectors/50m-land/','Natural Earth 陆地数据'],['./data/earth-land.md','几何精度与处理'],['https://www.ncei.noaa.gov/products/etopo-global-relief-model','NOAA ETOPO 2022 高程'],['https://worldview.earthdata.nasa.gov/','NASA Worldview / VIIRS'],['https://epic.gsfc.nasa.gov/','EPIC 观测资料'],[sources.physical,'JPL 物理参数']]},
   sun:{summary:'光球的米粒组织、黑子、临边昏暗，以及光球外的色球、日珥与日冕，按球面坐标生成。色彩和结构尺度经过增强，活动区位置仅作示意。',
     links:[['https://science.nasa.gov/sun/facts/','NASA 太阳结构'],['https://sdo.gsfc.nasa.gov/data/','SDO 观测资料'],[sources.sun,'太阳参数']]},
 };
@@ -310,17 +315,57 @@ function selectBody(id) {
   state.selected = id;
   changeMode('focus');
 }
+function leaveEarthMap(center,restoreFocus=false) {
+  mapTicket++;earthMapOpening=false;
+  earthMap?.destroy();earthMap=null;
+  const shell=$('#earth-map');
+  shell.hidden=true;
+  for(const el of $('#viewport').children) if(el!==shell)el.inert=false;
+  if(center&&state.mode==='focus'&&state.selected==='earth') {
+    const camera=cameraFromMap(center);
+    sharedCamera=true;
+    scene?.setCamera(camera);
+    if(location.hash.includes('map='))history.replaceState(null,'','#'+viewFragment({...state,camera}));
+  }
+  if(restoreFocus)$('#zoom-in').focus({preventScroll:true});
+}
+async function enterEarthMap(initial) {
+  if(earthMap||earthMapOpening||!scene||state.mode!=='focus'||state.selected!=='earth')return;
+  const ticket=++mapTicket,shell=$('#earth-map');
+  earthMapOpening=true;
+  shell.hidden=false;
+  $('#earth-map-status').textContent='正在打开卫星地图…';
+  for(const el of $('#viewport').children) if(el!==shell)el.inert=true;
+  $('#earth-map-back').onclick=()=>leaveEarthMap(mapFromCamera(scene.getCamera()),true);
+  try {
+    const instance=await createEarthMap(shell,initial||mapFromCamera(scene.getCamera()),p=>leaveEarthMap(p,true));
+    if(ticket!==mapTicket){instance?.destroy();return;}
+    earthMap=instance;
+  } catch {
+    if(ticket!==mapTicket)return;
+    leaveEarthMap(undefined,true);
+    message('卫星地图暂时无法打开，可继续使用三维地球');
+  } finally {
+    if(ticket===mapTicket)earthMapOpening=false;
+  }
+}
 function changeMode(mode, writeHash = true) {
   if (!['overview', 'focus', 'compare', 'accuracy', 'evolution'].includes(mode)) return;
   if (!['focus', 'overview'].includes(mode) || mode==='focus' && state.selected===blackHole.id) pause();
   if (mode !== 'evolution') evolutionModule?.stopEvolution();
 
+  if(earthMap||earthMapOpening)leaveEarthMap();
   state.mode = mode;
   if (writeHash) {
     const hash = '#' + (mode === 'focus' ? 'body/' + state.selected : mode);
     if (location.hash !== hash) history.pushState(null, '', hash);
   }
   const isScene = mode === 'overview' || mode === 'focus';
+  const viewport = $('#viewport');
+  if (!isScene) {
+    if (viewport.classList.contains('expanded')) $('#fullscreen').click();
+    if (document.fullscreenElement === viewport) void document.exitFullscreen?.().catch(() => {});
+  }
   $('#explorer').hidden = !isScene;
   $('#compare-pane').hidden = mode !== 'compare';
   $('#accuracy-pane').hidden = mode !== 'accuracy';
@@ -356,11 +401,17 @@ function changeMode(mode, writeHash = true) {
   $('#back-overview').hidden = mode !== 'focus';
   $('#focus-controls').hidden = mode !== 'focus';
   const black=state.selected===blackHole.id;
+  $('#ton-display').hidden=mode!=='focus'||!black;
+  const earth=mode==='focus'&&state.selected==='earth';
+  $('#earth-display').hidden=!earth;
+  $('#earth-crosshair').hidden=!earth;
+  if(earth) $('#earth-location').value='';
   $('#atmosphere-toggle').hidden=!layered(state.selected);
   $('#spin-toggle').hidden=!modeled(state.selected);
   $('#light-toggle').hidden=state.selected==='sun';
-  $('#light-toggle').textContent=black?'均匀发射':'标准光照';
+  $('#light-toggle').textContent=black?'关闭频移':'标准光照';
   $('#grid-toggle').textContent=black?'盘面网格':'经纬网';
+  $('#save-sky').title=black?'按当前视角逐像素重绘：桌面长边最高 7680，移动端最高 3840':'重新绘制并保存高分辨率 PNG，尺寸随视窗比例和设备而定';
   for(const button of $$('[data-pole]')) button.textContent=(button.dataset.pole==='north'?'北':'南')+(black?'盘极':'极');
   $('.timeline').hidden=mode==='focus' && black;
   $('#zoom-layer-status').hidden = mode !== 'focus';
@@ -380,7 +431,7 @@ function changeMode(mode, writeHash = true) {
   syncScene();
 }
 function route() {
-  const { mode, selected, epoch, scale, compare, compareScale, linked, camera, grid, standardLight, venusLayer, showAtmosphere } =
+  const { mode, selected, epoch, scale, compare, compareScale, linked, camera, grid, standardLight, venusLayer, showAtmosphere, earthMap:mapLocation } =
     readViewFragment(location.hash.slice(1), ids, limits);
   if (selected !== undefined) state.selected = selected;
   if (compare !== undefined) state.compare = compare;
@@ -393,6 +444,7 @@ function route() {
   $('#grid-toggle').setAttribute('aria-pressed', String(state.grid));
   $('#light-toggle').setAttribute('aria-pressed', String(state.standardLight));
   changeMode(mode, false);
+  if(mapLocation)void enterEarthMap(mapLocation);
   if (scale !== undefined) changeScale(scale);
   if (epoch !== undefined) {
     pause();
@@ -696,9 +748,18 @@ function wire() {
   $('#save-sky').onclick = async () => {
     const button = $('#save-sky');
     const filename = 'orbital-' + state.selected + '-' + iso(state.epoch).replace(':','') + '-TDB.png';
+    const isBlackHole=state.selected===blackHole.id;
     button.disabled = true;
+    if(isBlackHole) message('正在逐像素生成高清黑洞图像…');
+    let lastProgress=-10;
     try {
-      const picture = await scene?.snapshot();
+      const picture = await scene?.snapshot(isBlackHole ? (progress) => {
+        const percent=Math.floor(progress*100);
+        if(percent-lastProgress>=10 || percent===100) {
+          lastProgress=percent;
+          message(percent===100?'正在编码 PNG…':'正在绘制黑洞 · '+percent+'%');
+        }
+      } : undefined);
       if (!picture?.blob) throw new Error('No rendered image');
       const url = URL.createObjectURL(picture.blob);
       const anchor = document.createElement('a');
@@ -711,6 +772,26 @@ function wire() {
     } finally {
       button.disabled = false;
     }
+  };
+  $('#earth-map-open').onclick=()=>void enterEarthMap();
+  $('#earth-map-fullscreen').onclick=()=>$('#fullscreen').click();
+  $('#earth-location').onchange=(e)=>{
+    const loc=earthPlaces[e.target.value];
+    if(!loc||!scene||state.mode!=='focus'||state.selected!=='earth')return;
+    const [lon,lat]=loc;
+    sharedCamera=true; // do not reset a chosen landmark when the ephemeris finishes loading
+    if(earthMap||earthMapOpening)leaveEarthMap();
+    scene.setCamera({yaw:(lon+90)*Math.PI/180,pitch:lat*Math.PI/180,zoom:Math.max(2.8,scene.getCamera().zoom)});
+    e.target.value='';
+  };
+  $('#ton-observer').onchange=(e)=>{
+    state.tonEarth=e.target.value==='earth';
+    syncScene();
+  };
+  $('#ton-exposure').oninput=(e)=>{
+    const v=state.tonEV=Number(e.target.value);
+    $('#ton-ev').textContent=(v>0?'+':'')+v+' EV';
+    syncScene();
   };
   $('#back-overview').onclick = () => changeMode('overview');
   $('#zoom-in').onclick = () => scene?.zoom(1.28);
@@ -740,16 +821,38 @@ function wire() {
     state.showLabels = e.target.checked;
     syncScene();
   };
-  const viewport = $('#viewport');
-  $('#fullscreen').onclick = async () => {
+  const viewport = $('#viewport'), fullscreen = $('#fullscreen');
+  const updateFullscreen = () => {
+    const expanded = document.fullscreenElement === viewport || viewport.classList.contains('expanded');
+    const label = expanded ? '退出展开视窗' : '展开视窗';
+    fullscreen.setAttribute('aria-pressed', String(expanded));
+    fullscreen.setAttribute('aria-label', label);
+    fullscreen.title = label;
+    $('#earth-map-fullscreen').setAttribute('aria-pressed',String(expanded));
+    $('#earth-map-fullscreen').setAttribute('aria-label',expanded?'退出地图全屏':'全屏查看地图');
+    document.documentElement.classList.toggle('scene-expanded', viewport.classList.contains('expanded'));
+  };
+  const setExpanded = (expanded) => {
+    viewport.classList.toggle('expanded', expanded);
+    updateFullscreen();
+  };
+  fullscreen.onclick = async () => {
+    if (viewport.classList.contains('expanded')) { setExpanded(false); return; }
+    if (document.fullscreenElement === viewport) { await document.exitFullscreen?.(); return; }
     try {
-      if (document.fullscreenElement) await document.exitFullscreen();
-      else if (viewport.requestFullscreen) await viewport.requestFullscreen();
-      else viewport.classList.toggle('expanded');
+      if (viewport.requestFullscreen) await viewport.requestFullscreen();
+      else setExpanded(true);
     } catch {
-      viewport.classList.toggle('expanded');
+      setExpanded(true);
     }
   };
+  document.addEventListener('fullscreenchange', updateFullscreen);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && viewport.classList.contains('expanded') && !$('dialog[open]')) {
+      setExpanded(false);
+      fullscreen.focus({preventScroll:true});
+    }
+  });
   window.addEventListener('popstate', route);
   window.addEventListener('hashchange', route);
   document.addEventListener('visibilitychange', () => {
@@ -759,7 +862,8 @@ function wire() {
 wire();
 scene=createSpace($('#scene'),{
   onSelect:selectBody,
-  onRenderInfo:({zoom,earthReliefWidth,earthHdCoast,textureWidth,textureTarget,texturePending,width,height})=>{
+  onViewChange:({zoom})=>{if(zoom>=MAP_TRIGGER)void enterEarthMap();},
+  onRenderInfo:({zoom,textureWidth,textureTarget,texturePending,earthCenter,blackHoleFrame,width,height})=>{
     if(state.mode!=='focus') return;
     const id=state.selected, layer=zoomLayer(id,zoom);
     const procedural=modeled(id);
@@ -767,13 +871,32 @@ scene=createSpace($('#scene'),{
     const caption=layered(id)&&!state.showAtmosphere?(id==='sun'?'光球 · 大气层已隐藏':'海陆地表 · 云层已隐藏'):layer.title;
     if(badge.textContent!==caption) badge.textContent=caption;
     const label=$('#frame-label');
-    const value=id==='earth'&&earthReliefWidth?'三维地形 '+(21600/earthReliefWidth).toFixed(0)+'′':procedural?'三维模型':textureWidth?(layer.layer==='surface'?'地表 ':'贴图 ')+textureWidth.toLocaleString('zh-CN')+' px'+(texturePending?' · 加载中':''):'贴图准备中';
+    const reliefText=textureWidth?'地形 '+textureWidth.toLocaleString('zh-CN')+' 格':'三维模型';
+    const value=earthCenter?reliefText:blackHoleFrame?'光线追踪 · '+blackHoleFrame.columns+' × '+blackHoleFrame.rows:procedural?'三维模型':textureWidth?(layer.layer==='surface'?'地表 ':'贴图 ')+textureWidth.toLocaleString('zh-CN')+' px'+(texturePending?' · 加载中':''):'贴图准备中';
     if(label.textContent!==value) label.textContent=value;
-    const earthDetail=id==='earth'&&earthReliefWidth
-      ? '高程网格 '+earthReliefWidth+' × '+(earthReliefWidth/2)+' · '+(earthHdCoast?'精细湖岸与海岸':'概览岸线')+' · ' : '';
-    label.title=earthDetail+'画布 '+width+' × '+height+' px'+(textureTarget?' · 目标贴图宽度 '+textureTarget+' px':'');
+    label.title='画布 '+width+' × '+height+' px'+(textureTarget?' · 目标贴图宽度 '+textureTarget+' px':'');
+    if(earthCenter) {
+      const {lon,lat,elevation,level,colorWidth,colorPending}=earthCenter;
+      const angle=(x,positive,negative)=>Math.abs(x).toFixed(2)+'°'+(Math.abs(x)<.005?'':x>0?positive:negative);
+      const resolution=textureWidth?'NOAA ETOPO 2022 · '+textureWidth.toLocaleString('zh-CN')+' × '+(textureWidth/2).toLocaleString('zh-CN')+
+        ' 格'+(level?' · '+({base:12,medium:6,detail:3}[level]??'')+' 角分':'')+(texturePending?' · 更高分辨率载入中':''):
+        texturePending?'正在载入 NOAA 高程…':'暂未加载高程，保留三维海岸线';
+      const digits=textureWidth>=7200?10:50;
+      const metres=elevation===null?'—':(Math.round(elevation/digits)*digits).toLocaleString('zh-CN')+' m';
+      const colors=colorWidth?'VIIRS 陆地底色 · '+colorWidth.toLocaleString('zh-CN')+' px'+(colorPending?' · 清晰版载入中':''):colorPending?'正在载入 VIIRS 影像…':'地表颜色 · 示意着色';
+      for(const [selector,next] of [['#earth-resolution',resolution],['#earth-color',colors],['#earth-coordinates','中心 · '+angle(lat,'N','S')+' / '+angle(lon,'E','W')],['#earth-elevation','高程 · '+metres]]) {
+        const el=$(selector);if(el.textContent!==next)el.textContent=next;
+      }
+    }
+    if(blackHoleFrame) {
+      const y=blackHoleFrame.peakY, exponent=y>0?Math.floor(Math.log10(y)):0;
+      const value=y>0?(y/10**exponent).toFixed(1)+' × 10'+String(exponent).replace(/[0-9]/g,d=>'⁰¹²³⁴⁵⁶⁷⁸⁹'[d])+' cd/m²':'0 cd/m²';
+      const text='画面峰值亮度（模型） '+value;
+      const metric=$('#ton-luminance');
+      if(metric.textContent!==text)metric.textContent=text;
+    }
     const foot=$('#footer-note');
-    const note=id===blackHole.id?'TON 618 · 无自旋黑洞薄盘模型 · 颜色表示相对亮度':id==='sun'?'太阳 · 活动区、日珥与日冕为示意结构':id==='earth'?'地球 · ETOPO 2022 地形 · 云系为示意':'三维模型 · 历史底图和示意照明';
+    const note=id===blackHole.id?'TON 618 · 热辐射可见光模拟 · 非实拍':id==='sun'?'太阳 · 活动区、日珥与日冕为示意结构':id==='earth'?'地球 · NOAA 高程与 VIIRS 多日底色 · 独立云层为示意':'三维模型 · 历史底图和示意照明';
     if(foot.textContent!==note)foot.textContent=note;
   }
 });

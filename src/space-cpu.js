@@ -1,10 +1,18 @@
 import { Vector3 } from './vendor/three.module.min.js';
 import { earthPixel, prepareEarth } from './earth-surface.js';
+import { EARTH_AIR_RADIUS, atmosphereScatter } from './earth-atmosphere.js';
+import { createEarthReliefManager, earthReliefLevel } from './earth-relief.js';
+import { createEarthColorManager, earthColorLevel } from './earth-color.js';
 import { sampleSunSurface } from './sun-surface.js';
+import { atlasRequest } from './render-quality.js';
 import { hues, ids, TAU, clamp } from './space-math.js';
 
 // Orthographic ray/sphere and ray/ring intersections, used if WebGL2 is unavailable.
 export function createSoftware(atlases,invalidate) {
+  let earthRequested=false;
+  const earthColor=createEarthColorManager(invalidate);
+  const earthRelief=createEarthReliefManager(invalidate);
+  const saveData=!!navigator.connection?.saveData;
   const cache=new Map(), pending=new Set(), failed=new Set(), tile=document.createElement('canvas');
   let largeBytes=0;
   const tileCtx=tile.getContext('2d');
@@ -45,25 +53,30 @@ export function createSoftware(atlases,invalidate) {
     const source=(item.useSurface?body.surfaceLayer || body.texture:body.texture) || {}, wanted=item.r*6.3;
     const level=item.hd||wanted>1150?'high':wanted>465?'medium':'low';
     const earth=id==='earth', procedural=solar||earth;
-    const map=procedural?null:lookup(source[level])||(level==='high'&&lookup(source.medium))||lookup(source.low);
+    const request=atlasRequest(source,level,4096);
+    const map=procedural?null:lookup(request.url)||(level==='high'&&lookup(source.medium))||lookup(source.low);
+    if (earth && !earthRequested) {earthRequested=true;prepareEarth(invalidate);}
     const rgb=[0,0,0];
     const rings=saturn?(lookup(body.ring?.[level==='low'?'low':'high'])||lookup(body.ring?.low)):null;
     const inner=body.ring?.innerRadiusRatio || 1.24,outer=body.ring?.outerRadiusRatio || 2.27;
-    const factor=saturn?outer:1;
+    const hasAir=earth&&item.showAtmosphere;
+    const factor=saturn?outer:hasAir?EARTH_AIR_RADIUS:1;
     const x=Math.max(view.x,Math.floor(item.x-item.r*factor-1)), y=Math.max(view.y,Math.floor(item.y-item.r*factor-1));
     const w=Math.min(view.x+view.w,Math.ceil(item.x+item.r*factor+1))-x, h=Math.min(view.y+view.h,Math.ceil(item.y+item.r*factor+1))-y;
     if(w<1||h<1) return;
-    const budget=earth
-      ? (item.preview?24000:item.exporting?1100000:item.moving?50000:item.hd?550000:230000)
-      : (item.preview?11000:item.exporting?600000:item.moving?46000:150000);
+    const budget=item.preview?11000:item.exporting?600000:item.moving?46000:150000;
     const s=procedural ? Math.min(1.5,Math.sqrt(budget/(w*h))) : item.hd ? Math.min(2, Math.sqrt(900000/(w*h))) : Math.min(2,Math.max(1,720/Math.max(w,h)));
+    const relief=earth?earthRelief.update(earthReliefLevel({radiusPx:item.r*s,zoom:item.zoom,
+      focus:item.focus,near:item.closeDetail,hd:item.hd,overview:item.overview,preview:item.preview,
+      maxSize:3600,software:true,saveData})):null;
+    const color=earth?earthColor.update(earthColorLevel({focus:item.focus,preview:item.preview,zoom:item.zoom,hd:item.hd,maxSize:2048,limited:true}),true):null;
     const nw=Math.max(1,Math.round(w*s)), nh=Math.max(1,Math.round(h*s));
     tile.width=nw; tile.height=nh;
     const bitmap=tileCtx.createImageData(nw,nh), out=bitmap.data, q=item.frame.clone().invert();
     const relative=q.clone().multiply(camera.quaternion);
     const R=new Vector3(1,0,0).applyQuaternion(relative), U=new Vector3(0,1,0).applyQuaternion(relative), F=new Vector3(0,0,1).applyQuaternion(relative), L=item.light.clone().applyQuaternion(q);
-    const earthData=earth ? prepareEarth(invalidate,{radiusPx:item.r*s,highDetail:item.hd||item.exporting}) : null;
     const base=defaults[item.i], ambient=item.overview ? .46 : item.closeDetail ? .30 : .22;
+    const air=[0,0,0,0], observerSun=F.dot(L), airFootprint=clamp(1.25/(item.r*s),.00018,.012);
     const density=rr=> {
       if(rr<inner||rr>outer) return 0;
       const u=(rr-inner)/(outer-inner);
@@ -91,7 +104,7 @@ export function createSoftware(atlases,invalidate) {
           }
           if(procedural) {
             if(solar) sampleSunSurface(nx,ny,nz,depth,item.motionSeconds,item.r,rgb);
-            else earthPixel(nx,ny,nz,L.x*nx+L.y*ny+L.z*nz,depth,item.motionSeconds*.019,rgb,item.showAtmosphere,ambient,L);
+            else earthPixel(nx,ny,nz,L.x*nx+L.y*ny+L.z*nz,depth,item.motionSeconds*.019,rgb,item.showAtmosphere,ambient,relief?.grid,L,color?.colorPixels,1/(item.r*s));
             [red,green,blue]=rgb;
           } else {
             let shadow=1;
@@ -117,13 +130,22 @@ export function createSoftware(atlases,invalidate) {
             red=mix(red,0,200);green=mix(green,1,181);blue=mix(blue,2,146);alpha=op+alpha*(1-op);
           }
         }
+        if(hasAir&&d>.66) {
+          atmosphereScatter(d,xx*L.x+yy*L.y+zz*L.z,observerSun,airFootprint,air);
+          const a=air[3], over=a+alpha*(1-a);
+          if(over>0) {
+            const base=alpha*(1-a);
+            red=(red*base+air[0]*a)/over;
+            green=(green*base+air[1]*a)/over;
+            blue=(blue*base+air[2]*a)/over;
+            alpha=over;
+          }
+        }
         out[k]=red;out[k+1]=green;out[k+2]=blue;out[k+3]=255*alpha;
       }
     }
     tileCtx.putImageData(bitmap,0,0);ctx.drawImage(tile,x,y,w,h);
-    if(earthData) return earthData.info;
-    const target=level==='high'?Math.min(4096,source.width):level==='medium'?source.mediumWidth:source.lowWidth;
-    return {width:map?.width||0,target,pending:pending.has(source[level])};
+    return relief?{...relief,colorWidth:color?.colorWidth,colorPending:color?.colorPending}:{width:map?.width||0,target:request.width,pending:pending.has(request.url)};
   }
-  return {draw,dispose(){live=false;cache.clear();}};
+  return {draw,dispose(){live=false;cache.clear();earthRelief.dispose();earthColor.dispose();}};
 }

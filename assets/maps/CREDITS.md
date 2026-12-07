@@ -16,3 +16,5 @@
 逐文件的原图尺寸、打包尺寸及 SHA-256 见 [atlas-sources.json](./atlas-sources.json)。分辨率取解码后的尺寸，不取下载文件名：土星球面的 8k 开头文件实测为 4,096 × 2,048；天王星与海王星为 2,048 × 1,024。土星环的 8,192 是径向采样数，不代表土星云图宽度。
 
 地球使用矢量地表模型与独立云层。[地理来源](../../data/earth-land.md) 太阳光球与大气采用程序化三维模型。[NASA 太阳结构](https://science.nasa.gov/sun/facts/)
+
+移动端的水星、火星、木星和金星雷达地表使用同一底图降采样至 4096 像素宽并编码为 WebP。原始高清 JPG 不变。可运行 `python scripts/compact-atlases.py` 重新生成。

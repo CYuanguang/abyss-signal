@@ -1,48 +1,98 @@
-// Geometric units: r_g = GM/c², observer at infinity. The transfer map stores
-// u = 1/r for a photon of impact parameter b that has swept through angle psi.
+// Geometric units: r_g = GM/c² = 1. Observer at infinity; angle is the sweep
+// in the orbital plane of a past-directed ray. The conserved null orbit is:
+//   (du/dψ)² = 1/b² - u² + 2u³, where u = 1/r and b = L/E.
+// See J. P. Luminet (1979), 1979A&A....75..228L, §2, and Gralla et al.
+// (2019), doi:10.1103/PhysRevD.100.024018, the Schwarzschild model.
 export const CRITICAL_B = 3 * Math.sqrt(3);
-export const MAX_B = 26;
+export const MAX_B = 45;
 export const MAX_ANGLE = 2 * Math.PI;
-export const B_SAMPLES = 1025;
-export const ANGLE_SAMPLES = 257;
-
+// The public normalised impact coordinate still uses a uniform [0, B_SAMPLES−1] scale.
+// Internally each band gets its own lattice. Extra edge columns preserve cubic
+// interpolation across band boundaries without blending slopes on unequal lattices.
+export const B_SAMPLES = 2049;
+export const ANGLE_SAMPLES = 1025;
+const H = MAX_ANGLE / (ANGLE_SAMPLES - 1);
+const INV_H = 1 / H;
+const HALF = H * .5;
+const SIXTH = H / 6;
+const TO_B = MAX_B / (B_SAMPLES - 1);
+const SMALL = .125;
+const bands = [
+  [SMALL, 1, 128],
+  [1, 4.7, 384],
+  [4.7, CRITICAL_B - .045, 256],
+  [CRITICAL_B - .045, CRITICAL_B + .045, 256],
+  [CRITICAL_B + .045, 5.7, 256],
+  [5.7, 10, 384],
+  [10, 26, 384],
+  [26, MAX_B, 450],
+];
+let columns = 0;
+for (const band of bands) {
+  const [lo, hi, count] = band;
+  band.push(columns, (hi - lo) / count, count / (hi - lo));
+  columns += count + 3;
+}
 let cached;
+
 export function getRayTable() {
   if (cached) return cached;
-  const data = new Float32Array(B_SAMPLES * ANGLE_SAMPLES);
-  const step = MAX_ANGLE / (ANGLE_SAMPLES - 1);
-  const half = step / 2;
-  const accel = u => 3 * u * u - u;
-  for (let i = 0; i < B_SAMPLES; i++) {
-    const b = MAX_B * i / (B_SAMPLES - 1);
-    let u = 0, slope = b > 0 ? 1 / b : 0, stopped = false;
-    for (let j = 1; j < ANGLE_SAMPLES; j++) {
-      if (!stopped && b > 0) {
-        // RK4 integration of the Schwarzschild null orbit u'' + u = 3u².
-        const a1 = accel(u), v2 = slope + half * a1;
-        const a2 = accel(u + half * slope), v3 = slope + half * a2;
-        const a3 = accel(u + half * v2), v4 = slope + step * a3;
-        const a4 = accel(u + step * v3);
-        u += step / 6 * (slope + 2 * v2 + 2 * v3 + v4);
-        slope += step / 6 * (a1 + 2 * a2 + 2 * a3 + a4);
-        if (u >= .5 || u <= 0) stopped = true;
+  const data = new Float32Array(columns * ANGLE_SAMPLES);
+  const accel = u => u * (3 * u - 1);
+  for (const [lo, , count, start, db] of bands) {
+    for (let i = -1; i <= count + 1; i++) {
+      const b = lo + i * db, col = start + i + 1;
+      let u = 0, v = 1 / b;
+      for (let j = 1, index = col + columns; j < ANGLE_SAMPLES; j++, index += columns) {
+        if (u === .5 || (v === 0 && u === 0)) {
+          data[index] = u;
+          continue;
+        }
+        // RK4 for u'' = 3u²-u. Unlike inward-only quadrature this form passes
+        // continuously through periapsis without a square-root sign switch.
+        const a1 = accel(u), v2 = v + HALF * a1;
+        const a2 = accel(u + HALF * v), v3 = v + HALF * a2;
+        const a3 = accel(u + HALF * v2), v4 = v + H * a3;
+        const a4 = accel(u + H * v3);
+        u += SIXTH * (v + 2 * v2 + 2 * v3 + v4);
+        v += SIXTH * (a1 + 2 * a2 + 2 * a3 + a4);
+        if (u >= .5) { u = .5; v = 0; } // Captured: stop at r=2M.
+        else if (u <= 0) { u = 0; v = 0; } // Escaped: stop at infinity.
+        data[index] = u;
       }
-      if (b === 0 || u >= .5) u = .5; // Ray crossed the event horizon.
-      if (u < 0) u = 0;                // Ray escaped to infinity.
-      data[j * B_SAMPLES + i] = u;
     }
   }
   cached = data;
   return data;
 }
 
-export function sampleInverseRadius(table, impactCoordinate, angle) {
-  const angularCoordinate = angle * (ANGLE_SAMPLES - 1) / MAX_ANGLE;
-  const i = Math.min(B_SAMPLES - 2, Math.floor(impactCoordinate));
-  const j = Math.min(ANGLE_SAMPLES - 2, Math.floor(angularCoordinate));
-  const fx = impactCoordinate - i, fy = angularCoordinate - j;
-  const k = j * B_SAMPLES + i;
-  const a = table[k] + fx * (table[k + 1] - table[k]);
-  const c = table[k + B_SAMPLES] + fx * (table[k + B_SAMPLES + 1] - table[k + B_SAMPLES]);
-  return a + fy * (c - a);
+function cubicB(table, i, t){
+  const p = table[i], q = table[i + 1], left = table[i - 1], right = table[i + 2];
+  // Cubic on a uniform local lattice; the halo columns belong to the same lattice.
+  return p + t * (.5 * (q - left) + t * (left - 2.5 * p + 2 * q - .5 * right + t * (.5 * (right - left) + 1.5 * (p - q))));
+}
+
+export function sampleInverseRadius(table, impactCoordinate, angle){
+  if (!(angle > 0)) return 0;
+  const b = Math.max(0, Math.min(MAX_B, impactCoordinate * TO_B));
+  if (b < SMALL) {
+    if (!b) return .5;
+    // Near-radial rays cross the entire table radius range in a tiny sweep.
+    // Expand in b² at fixed s=ψ/b to resolve it independently of the angular grid.
+    const s = angle / b;
+    if (s > .51) return .5;
+    const s2 = s * s, b2 = b * b;
+    return Math.min(.5, s + b2 * s * s2 * (.25 * s - 1 / 6 + b2 * s2 * (1 / 120 - s / 24 + s2 / 28)));
+  }
+  const band = b < 4.7 ? bands[b < 1 ? 0 : 1] : b < CRITICAL_B + .045
+    ? bands[b < CRITICAL_B - .045 ? 2 : 3] : bands[b < 5.7 ? 4 : b < 10 ? 5 : b < 26 ? 6 : 7];
+  const pos = (b - band[0]) * band[5];
+  const cell = Math.min(band[2] - 1, Math.floor(pos));
+  const x = pos - cell;
+  const yPos = Math.min(MAX_ANGLE, angle) * INV_H;
+  const y = Math.min(ANGLE_SAMPLES - 2, Math.floor(yPos));
+  const base = y * columns + band[3] + cell + 1;
+  const u = cubicB(table, base, x);
+  const v = cubicB(table, base + columns, x);
+  return Math.max(0, Math.min(.5, u + (yPos - y) * (v - u)));
 }

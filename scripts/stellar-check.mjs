@@ -37,6 +37,19 @@ for (const key of Object.keys(isotopes)) {
   assert.ok(Math.abs(f.spacingM ** 3 * f.ionDensity - 1) < 1e-12);
 }
 assert.equal(materialFacts({ sample: sampleEvolution(1), stageIndex: 8 }).spacingM, null);
+const plasma=materialFacts({sample:sampleEvolution(0),logMeters:-3});
+assert.ok(plasma.thermalPeakM > 1.8e-10 && plasma.thermalPeakM < 1.9e-10);
+assert.ok(plasma.fermiRatio > 1 && plasma.fermiRatio < 3);
+const liquid=materialFacts({sample:sampleEvolution(stageStops[6]),stageIndex:6,logMeters:-3});
+assert.equal(liquid.crystalline,false);
+assert.ok(liquid.fermiRatio < 1);
+const solid=materialFacts({sample:sampleEvolution(coolingDataEnd),stageIndex:7,logMeters:-3});
+assert.equal(solid.crystalline,true);
+assert.ok(solid.spacingM < liquid.spacingM && solid.spacingM < plasma.spacingM);
+assert.ok(Math.abs(solid.ionWeights[2]-4/7)<1e-12);
+const undefinedMatter=materialFacts({sample:sampleEvolution(1),stageIndex:8,logMeters:-3});
+assert.equal(undefinedMatter.thermalPeakM,null);
+assert.equal(undefinedMatter.fermiRatio,null);
 console.log(
   'All 1,268 radial nodes, profile bounds, four isotopes and density-to-spacing conversion passed.',
 );

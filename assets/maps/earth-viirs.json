@@ -1,0 +1,43 @@
+{
+  "layer": "VIIRS_NOAA21_CorrectedReflectance_TrueColor",
+  "product": "NASA GIBS / NOAA-21 VIIRS true-color corrected reflectance",
+  "dates": [
+    "2026-11-13",
+    "2026-11-15",
+    "2026-11-17",
+    "2026-11-19",
+    "2026-11-21",
+    "2026-11-23",
+    "2026-11-25",
+    "2026-11-26",
+    "2026-11-28",
+    "2026-11-29",
+    "2026-11-30",
+    "2026-12-01"
+  ],
+  "method": "Multi-date low-reflectance blend; residual cloud and winter gaps possible.",
+  "coverage": {
+    "validAlpha": 0.8354,
+    "opaqueAlpha": 0.8276
+  },
+  "files": {
+    "low": {
+      "width": 1024,
+      "height": 512,
+      "bytes": 127150,
+      "sha256": "e0277ecc26ca627ebd61c8641cef55210ceacb905c912aafaeb64893025ffeb2"
+    },
+    "medium": {
+      "width": 2048,
+      "height": 1024,
+      "bytes": 505044,
+      "sha256": "b265ce56ba94616b3878315a69229d8f2bc176412ca36cebf64007393bf1261f"
+    },
+    "high": {
+      "width": 4096,
+      "height": 2048,
+      "bytes": 2326310,
+      "sha256": "5c864e292785cc8b4a94bdc39b694677632e79ea66d8f32d5c610de8d6f7afa2"
+    }
+  }
+}

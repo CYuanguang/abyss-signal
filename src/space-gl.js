@@ -1,8 +1,10 @@
 import * as T from './vendor/three.module.min.js';
 import { ids, hues, TAU } from './space-math.js';
 import { createEarthSurface } from './earth-surface.js';
+import { earthReliefLevel } from './earth-relief.js';
+import { earthColorLevel } from './earth-color.js';
 import { sunSurfaceGLSL } from './sun-surface.js';
-import { gpuAtlasLimit } from './render-quality.js';
+import { atlasRequest, gpuAtlasLimit } from './render-quality.js';
 
 const vertex = `
 varying vec2 texCoord;
@@ -118,6 +120,8 @@ export function createGpu(canvas,bodyById,invalidate) {
   let active=true, updated=0;
   const cache=new Map(), failed=new Set(), loading=new Set();
   const coarse=matchMedia('(pointer: coarse)').matches;
+  const saveData=!!navigator.connection?.saveData;
+  const constrained=coarse||(navigator.deviceMemory||8)<6||saveData;
   const maxAnisotropy=gl.capabilities.getMaxAnisotropy();
   const blank=new T.DataTexture(new Uint8Array([255,255,255,255]),1,1); blank.needsUpdate=true;
   const lookup=(url,maxWidth=Infinity)=> {
@@ -183,12 +187,12 @@ export function createGpu(canvas,bodyById,invalidate) {
       } else {
         const source=(item.useSurface?body.surfaceLayer || body.texture:body.texture) || {};
         const level=item.hd||wanted>1536?'high':wanted>460?'medium':'low';
-        const maxWidth=gpuAtlasLimit(source.width,wanted,gl.capabilities.maxTextureSize,coarse,item.hd);
-        const limit=level==='high'?maxWidth:Infinity;
-        const map=lookup(source[level],limit) || (level==='high' && lookup(source.medium)) || lookup(source.low);
+        const maxWidth=gpuAtlasLimit(source.width,wanted,gl.capabilities.maxTextureSize,coarse||saveData,item.hd);
+        const request=atlasRequest(source,level,maxWidth);
+        const map=lookup(request.url,request.limit) || (level==='high' && lookup(source.medium)) || lookup(source.low);
         uniforms.atlas.value=map || blank;
         uniforms.hasMap.value=!!map;
-        info={width:map?.image.width||0,target:level==='high'?maxWidth:level==='medium'?source.mediumWidth:source.lowWidth,pending:loading.has(source[level]+'@'+limit)};
+        info={width:map?.image.width||0,target:request.width,pending:loading.has(request.url+'@'+request.limit)};
       }
       if (!earth) model.children[0].geometry=item.hd?fineSphere:sphere;
       if(id==='saturn') {
@@ -203,11 +207,12 @@ export function createGpu(canvas,bodyById,invalidate) {
       const rim=[0,0,.20,.76,.16,.15,.20,.35,.35][item.i];
       uniforms.atmosphere.value=item.useSurface?0:rim*(item.closeDetail?.42:1);
       uniforms.gridOn.value=!!item.grid;
-      if (earth) {
+      if(earth) {
+        const reliefLevel=earthReliefLevel({radiusPx:wanted/6.3,zoom:item.zoom,focus:item.focus,
+          near:item.closeDetail,hd:item.hd,preview:item.preview,overview:item.overview,
+          maxSize:gl.capabilities.maxTextureSize,constrained,saveData});
         info=earth.update({light:uniforms.localLight.value,grid:item.grid,phase:item.motionSeconds*.019,
-          ambient:uniforms.ambient.value,showAtmosphere:item.showAtmosphere,
-          radiusPx:item.r*gl.getPixelRatio(),highDetail:item.hd||item.exporting,
-          maxTextureSize:gl.capabilities.maxTextureSize});
+          ambient:uniforms.ambient.value,showAtmosphere:item.showAtmosphere,reliefLevel,colorLevel:earthColorLevel({focus:item.focus,zoom:item.zoom,hd:item.hd,maxSize:gl.capabilities.maxTextureSize,limited:coarse||saveData})});
       }
       gl.setViewport(view.x,H-view.y-view.h,view.w,view.h);
       gl.setScissor(view.x,H-view.y-view.h,view.w,view.h);gl.setScissorTest(true);

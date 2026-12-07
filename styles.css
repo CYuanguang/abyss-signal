@@ -1950,3 +1950,109 @@ dialog::backdrop {
 @media(max-width:630px) { .focus-controls { left:8px; right:8px; gap:3px; } .focus-controls button { padding:4px 6px; } }
 
 button { touch-action:manipulation; }
+
+/* Keep tools reachable in the iOS-style fullscreen fallback and on narrow touchscreens. */
+body {
+  padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+  padding-top: env(safe-area-inset-top);
+}
+.scene-expanded { overflow: hidden; }
+.scene-tools #fullscreen[aria-pressed='true'] { color: #ffc09b; background: #493026; }
+.viewport:is(:fullscreen,.expanded) .view-head {
+  top: max(15px, env(safe-area-inset-top));
+}
+.viewport:is(:fullscreen,.expanded) .focus-controls {
+  top: calc(max(15px, env(safe-area-inset-top)) + 39px);
+}
+.viewport:is(:fullscreen,.expanded) .view-foot { bottom: max(13px, env(safe-area-inset-bottom)); }
+.viewport:is(:fullscreen,.expanded) :is(.scene-tools,.zoom-layer-status) {
+  margin-bottom: env(safe-area-inset-bottom);
+}
+.viewport:is(:fullscreen,.expanded) :is(.view-head,.view-foot,.focus-controls,.zoom-layer-status) {
+  margin-left: env(safe-area-inset-left);
+}
+.viewport:is(:fullscreen,.expanded) :is(.view-head,.view-foot,.focus-controls,.scene-tools) {
+  margin-right: env(safe-area-inset-right);
+}
+@media (max-width: 630px) and (pointer: coarse) {
+  .focus-controls button, .observation-actions button, .scene-tools button,
+  #back-overview, #layer-menu { min-height: 44px; }
+  .scene-tools button, .observation-actions #body-prev, .observation-actions #body-next { min-width: 44px; }
+  .view-foot:has(.observation-actions:not([hidden])) .axis-glyph { display: none; }
+  .zoom-layer-status { bottom: 64px; max-width: calc(100% - 75px); }
+  .scene-tools { bottom: 65px; }
+  .focus-controls { padding-right: 46px; }
+  .coordinates { min-width: 0; }
+}
+
+.ton-display {
+  margin-top: 9px; padding: 12px 14px; display: flex; flex-wrap: wrap;
+  align-items: center; gap: 10px 18px; color: #d3dde8;
+}
+.ton-heading { display: grid; gap: 4px; flex: 1 0 220px; }
+.ton-heading strong { font-size: 13px; }
+#ton-luminance { font-size: 11px; color: #aebfce; font-variant-numeric: tabular-nums; }
+.ton-display label { display: flex; align-items: center; gap: 7px; font-size: 11px; }
+.ton-display select { color: #e6edf5; border: 1px solid #424b55; background: #191e25; border-radius: 5px; padding: 7px; }
+.ton-display input { accent-color: #a9c5e8; }
+#ton-ev { min-width: 5ch; font-variant-numeric: tabular-nums; }
+.ton-display small { flex-basis: 100%; color: #9cabb9; }
+@media (max-width: 630px) {
+  .ton-display { gap: 8px; }
+  .ton-display label { flex-basis: 100%; }
+  .ton-display select { min-height: 36px; }
+  .ton-exposure input { flex: 1; min-width: 0; height: 30px; }
+}
+
+.earth-display {
+  margin-top: 9px; margin-bottom: 9px; padding: 12px 14px; display: flex; flex-wrap: wrap;
+  align-items: center; gap: 8px 18px; color: #d3dde8;
+}
+.earth-data-title,.earth-data-values { display: grid; gap: 4px; flex: 1 0 180px; }
+.earth-data-title strong { font-size: 13px; }
+.earth-data-title span,.earth-data-values span { font-size: 11px; color: #aec3d2; font-variant-numeric: tabular-nums; }
+.earth-sites { display: flex; align-items: center; gap: 7px; font-size: 11px; }
+.earth-sites select { color: #e6edf5; border: 1px solid #424b55; background: #191e25; border-radius: 5px; padding: 7px; }
+.earth-display small { flex-basis: 100%; color: #9cabb9; }
+#earth-crosshair {
+  position: absolute; z-index: 1; pointer-events: none; left: 50%; top: 50%;
+  width: 13px; height: 13px; transform: translate(-50%,-50%); border-radius: 50%;
+  border: 1px solid #fff9; box-shadow: 0 0 0 1px #040b13aa;
+}
+#earth-crosshair::after { content: ''; position: absolute; inset: 5px; background: #fffc; border-radius: 50%; }
+@media (max-width: 630px) {
+  .earth-display { gap: 8px; padding: 10px 12px; }
+  .earth-data-title,.earth-data-values { flex-basis: 135px; }
+  .earth-sites select { min-height: 40px; max-width: 100%; }
+}
+
+.earth-map { position:absolute; inset:0; z-index:12; background:#101821; color:#e0edf5; }
+#earth-map-tiles { position:absolute; inset:0; background:#111c25; }
+.earth-map-top,.earth-map-actions,.earth-map-zoom,.earth-map-bottom,.earth-map-status { position:absolute; z-index:500; pointer-events:none; }
+.earth-map-top { left:12px; right:12px; top:max(12px,env(safe-area-inset-top)); display:flex; justify-content:space-between; gap:8px; align-items:flex-start; }
+.earth-map-title { display:grid; gap:2px; padding:7px 9px; border-radius:5px; background:#101820e8; color:#e4eff9; line-height:1.25; font-size:13px; }
+#earth-map-native { font-size:10px; color:#b1c3d4; }
+.earth-map button,.earth-map select,.earth-map a { pointer-events:auto; }
+.earth-map-actions { left:12px; top:calc(max(12px,env(safe-area-inset-top)) + 50px); display:flex; gap:5px; flex-wrap:wrap; max-width:calc(100% - 24px); }
+.earth-map-actions select { background:#111b24f0; border:1px solid #60728a; color:#eff8ff; min-height:36px; border-radius:5px; font-size:11px; padding:4px; }
+.earth-map-zoom { right:12px; bottom:81px; display:grid; background:#111b24f2; border:1px solid #60728a; border-radius:5px; }
+.earth-map-zoom button,.earth-map #earth-map-back { min-height:42px; }
+.earth-map-zoom button { min-width:42px; color:#eff8ff; font-size:23px; }
+.earth-map-zoom button+button { border-top:1px solid #425366; }
+.earth-map-zoom button:disabled { opacity:.38; }
+.earth-map-bottom { bottom:max(7px,env(safe-area-inset-bottom)); right:8px; left:96px; color:#e7f0f7; display:grid; gap:2px; justify-items:end; text-align:right; font-size:10px; line-height:1.3; }
+.earth-map-bottom span { background:#0e1821df; padding:2px 4px; border-radius:3px; }
+.earth-map-bottom a { color:#d5eafa; text-decoration:underline; }
+#earth-map-status { left:9px; bottom:68px; padding:5px 7px; border-radius:4px; background:#101820ed; color:#e4eff9; font-size:11px; max-width:calc(100% - 75px); }
+#earth-map-status:empty { display:none; }
+.earth-map .leaflet-bottom { margin-bottom:env(safe-area-inset-bottom); }
+.earth-map .leaflet-control-scale-line { color:#e8f4fc; background:#15232edc; border-color:#d0e1eb; text-shadow:none; }
+@media(max-width:480px) {
+ .earth-map-bottom { left:74px; }
+ .earth-map-actions select { min-height:40px; max-width:100%; }
+ .earth-map #earth-map-back { padding-inline:6px; }
+ .earth-map-zoom { bottom:84px; }
+}
+
+#explorer:has(#earth-map:not([hidden])) :is(#earth-display,.timeline) { display:none; }
+#earth-map-fullscreen[aria-pressed='true'] { background:#3a4d62; }

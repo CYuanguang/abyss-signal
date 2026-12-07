@@ -1,13 +1,76 @@
-import { geography,isLand } from './earth-geography.js';
-import { sampleEarthElevation } from './earth-relief.js';
-import { earthVertex,earthGround,earthClouds,earthAir,biomeColors } from './earth-shaders.js';
+import { createEarthColorManager, sampleEarthColor } from './earth-color.js';
+import { EARTH_AIR_RADIUS, earthAtmosphereGLSL } from './earth-atmosphere.js';
+// Longitude 0° points along +X, north along +Y and east along -Z.
+import { createEarthReliefManager, sampleEarthElevation, sampleEarthTerrain } from './earth-relief.js';
+const DEG = Math.PI / 180;
+const ROWS = 3600, COAST_ROWS_PER_DEGREE = ROWS / 180;
+let map, loading;
+const listeners = new Set();
 
-const DEG=Math.PI/180;
-let cpuData, cpuRadius=64;
-export function prepareEarth(invalidate, options={}) {
-  cpuData=geography(invalidate,options);
-  cpuRadius=Math.max(1,options.radiusPx||64);
-  return cpuData;
+function decodeLand(buffer) {
+  const header = new DataView(buffer);
+  if (header.getUint32(0, false) !== 0x454c3031) throw new Error('Unknown Earth vector format');
+  const [vertices, indices, rings, points] = [4, 8, 12, 16].map(i => header.getUint32(i, true));
+  if (buffer.byteLength !== 20 + 4 * (vertices + indices + rings + points)) throw new Error('Incomplete Earth vector data');
+  let offset = 20;
+  const coordinates = new Int16Array(buffer, offset, vertices * 2); offset += vertices * 4;
+  const triangles = new Uint32Array(buffer, offset, indices); offset += indices * 4;
+  const lengths = new Uint32Array(buffer, offset, rings); offset += rings * 4;
+  const coast = new Int16Array(buffer, offset, points * 2);
+  // Latitude slices index intersections of the vector coast for software ray rendering.
+  const rows = Array.from({length: ROWS}, () => []);
+  for (let start = 0, r = 0; r < rings; r++) {
+    const end = start + lengths[r] * 2;
+    for (let j = start, k = end - 2; j < end; k = j, j += 2) {
+      const x0 = coast[k] / 100, x1 = coast[j] / 100;
+      const y0 = coast[k + 1] / 100, y1 = coast[j + 1] / 100;
+      const lo = Math.max(0, Math.ceil((Math.min(y0, y1) + 90) * COAST_ROWS_PER_DEGREE - .5));
+      const hi = Math.min(ROWS, Math.ceil((Math.max(y0, y1) + 90) * COAST_ROWS_PER_DEGREE - .5));
+      for (let row = lo; row < hi; row++) {
+        const lat = (row + .5) / COAST_ROWS_PER_DEGREE - 90;
+        rows[row].push(x0 + (x1 - x0) * (lat - y0) / (y1 - y0));
+      }
+    }
+    start = end;
+  }
+  return {coordinates, triangles, rows: rows.map(row => Float32Array.from(row.sort((a,b) => a-b)))};
+}
+
+export function prepareEarth(invalidate) {
+  if (map) return Promise.resolve(map);
+  if (invalidate) listeners.add(invalidate);
+  if (!loading) {
+    loading = fetch(new URL('../data/earth-land.bin', import.meta.url))
+      .then(response => {
+        if (!response.ok) throw new Error('Earth geography HTTP ' + response.status);
+        return response.arrayBuffer();
+      })
+      .then(buffer => {
+        map = decodeLand(buffer);
+        const ready = [...listeners];
+        listeners.clear();
+        ready.forEach(callback => callback());
+        return map;
+      }).catch(error => {
+        console.warn('地球海岸线载入失败', error);
+        listeners.clear();
+        loading = null;
+        return null;
+      });
+  }
+  return loading;
+}
+
+function onLand(lon,lat) {
+  if (!map) return false;
+  const row = map.rows[Math.max(0, Math.min(ROWS-1, ((lat+90)*COAST_ROWS_PER_DEGREE)|0))];
+  let lo=0, hi=row.length;
+  while(lo<hi) {
+    const mid=(lo+hi)>>>1;
+    if(row[mid]<=lon) lo=mid+1;
+    else hi=mid;
+  }
+  return (lo & 1) !== 0;
 }
 
 // A seeded scalar lattice gives the software shader repeatable 3-D noise.
@@ -33,89 +96,116 @@ function noise(x,y,z) {
              mix(mix(lattice[f|c|a],lattice[f|c|b],u),mix(lattice[f|d|a],lattice[f|d|b],u),v),w);
 }
 
-// Interpolate the representative biome colors, preserving the original class grid.
-function ecology(grid,lon,lat,out) {
-  if(!grid) {const c=biomeColors[0];out[0]=c[0];out[1]=c[1];out[2]=c[2];return;}
-  const {width,height,data}=grid;
-  const x=(lon+180)/360*width-.5,y=Math.max(0,Math.min(height-1,(90-lat)/180*height-.5));
-  const ix=Math.floor(x),iy=Math.floor(y),left=(ix+width)%width,right=(left+1)%width;
-  const row=iy*width,next=Math.min(iy+1,height-1)*width;
-  const a=biomeColors[data[row+left]]||biomeColors[0],b=biomeColors[data[row+right]]||biomeColors[0];
-  const c=biomeColors[data[next+left]]||biomeColors[0],d=biomeColors[data[next+right]]||biomeColors[0];
-  const fx=smooth(0,1,x-ix),fy=smooth(0,1,y-iy);
-  for(let i=0;i<3;i++)out[i]=mix(mix(a[i],b[i],fx),mix(c[i],d[i],fx),fy);
+function oval(lon,lat,cx,cy,rx,ry) {
+  const x=(lon-cx)/rx, y=(lat-cy)/ry;
+  return 1-smooth(.65,1.25,x*x+y*y);
 }
 
-let lastPhase=NaN,cosPhase=1,sinPhase=0;
-function cloudCover(nx,ny,nz,phase) {
-  if(phase!==lastPhase) {cosPhase=Math.cos(phase);sinPhase=Math.sin(phase);lastPhase=phase;}
-  const x=nx*cosPhase-nz*sinPhase,z=nx*sinPhase+nz*cosPhase;
-  const a=x*9+5*(noise(x*3+9,ny*3+5,z*3+8)-.5);
-  const b=ny*13+1.4*x+4*(noise(x*4+17,ny*4+17,z*4+17)-.5);
-  const c=z*9+4*(noise(x*3+37,ny*3+37,z*3+37)-.5);
-  const mass=noise(a,b,c)*.47+noise(2.05*a+7,2.05*b+3,2.05*c+4)*.25+
-    noise(4.16*a,4.16*b,4.16*c)*.15+noise(8.6*a,8.6*b,8.6*c)*.09+noise(20*a,20*b,20*c)*.04;
-  const grain=.6*noise(27*a,27*b,27*c)+.4*noise(52*a,52*b,52*c);
-  return .83*smooth(.47,.70,mass+.019*Math.abs(ny)+(grain-.5)*.024)+.06*smooth(.52,.70,noise(.68*a,.68*b,.68*c));
+function landColor(lon,lat,x,y,z,out,elevation) {
+  const n=noise(24*x,24*y,24*z)*.64+noise(83*x,83*y,83*z)*.36;
+  const arid=Math.max(oval(lon,lat,17,24,28,13),oval(lon,lat,48,25,13,10),
+    oval(lon,lat,134,-25,18,12),oval(lon,lat,70,35,20,10)*.78,
+    oval(lon,lat,104,42,17,9)*.77,oval(lon,lat,-110,32,12,12)*.7,
+    oval(lon,lat,23,-25,10,9)*.73);
+  const forest=Math.max(oval(lon,lat,-62,-5,21,14),oval(lon,lat,20,0,16,10),
+    1-smooth(6,17,Math.abs(lat)));
+  const high=elevation===undefined
+    ? (oval(lon,lat,84,31,15,5)+oval(lon,lat,-70,-20,3,27)+oval(lon,lat,-113,44,5,14))*smooth(.42,.82,n)
+    : smooth(1050,3600,elevation)*(.72+.28*n);
+  // Restrained summit tint (styling), not a snow-cover observation.
+  const summitThreshold=6250-.93*lat*lat;
+  const ice=Math.max(smooth(69,78,Math.abs(lat)+n*4),oval(lon,lat,-40,74,14,13),smooth(0,1,(-lat-60)*.23),
+    elevation===undefined?0:.47*smooth(summitThreshold,summitThreshold+1550,elevation));
+  let r=mix(96,48,forest), g=mix(113,87,forest), b=mix(69,47,forest);
+  r=mix(r,205,arid);g=mix(g,174,arid);b=mix(b,120,arid);
+  r=mix(r,149,high);g=mix(g,139,high);b=mix(b,122,high);
+  const variation=.79+n*.41;
+  out[0]=mix(r*variation,217+n*30,ice);
+  out[1]=mix(g*variation,227+n*23,ice);
+  out[2]=mix(b*variation,232+n*22,ice);
 }
-export function earthPixel(nx,ny,nz,incidence,viewCos,phase,out,showAtmosphere=true,ambient=.22,light=null) {
-  const phi=Math.atan2(-nz,nx),lat=Math.asin(Math.max(-1,Math.min(1,ny)))/DEG,lon=phi/DEG;
-  const heights=cpuData?.heights;
-  const land=isLand(cpuData?.land,lon,lat);
-  const cosLat=Math.max(.065,Math.hypot(nx,nz));
-  let h=0,east=0,north=0;
-  if(heights) {
-    const stepY=Math.max(180/heights.height,36/cpuRadius);
-    const stepX=Math.min(4,stepY/cosLat);
-    h=sampleEarthElevation(heights,lon,lat);
-    east=(sampleEarthElevation(heights,lon+stepX,lat)-sampleEarthElevation(heights,lon-stepX,lat))/(222390*stepX*cosLat);
-    north=(sampleEarthElevation(heights,lon,lat+stepY)-sampleEarthElevation(heights,lon,lat-stepY))/(222390*stepY);
+
+let lastPhase=NaN, cosPhase=1, sinPhase=0;
+function clouds(nx,ny,nz,phase,footprint) {
+  if (phase!==lastPhase) {
+    cosPhase=Math.cos(phase);sinPhase=Math.sin(phase);lastPhase=phase;
   }
-  if(land) {
-    ecology(cpuData.biomes,lon,lat,out);
-    const detail=.6*noise(126*nx,126*ny,126*nz)+.4*noise(475*nx,475*ny,475*nz);
-    const slope=Math.hypot(east,north), rock=smooth(.065,.47,slope)*(.44+.48*smooth(750,3200,h));
-    out[0]=mix(out[0],158+22*(detail-.5),rock);
-    out[1]=mix(out[1],144+18*(detail-.5),rock);
-    out[2]=mix(out[2],126+16*(detail-.5),rock);
-    // Approximate elevation-based snow for the display palette.
-    const snowline=6500*Math.pow(Math.max(.04,cosLat),1.8);
-    const polar=Math.max(smooth(63,77,-lat),(1-smooth(.66,1,Math.hypot((lon+42)/20,(lat-73)/13)))*smooth(400,1350,h));
-    const ice=Math.max(polar,smooth(snowline-220,snowline+370,h+(detail-.5)*420));
-    const variation=.91+.18*detail;
-    out[0]=mix(out[0],221+19*detail,ice)*variation;
-    out[1]=mix(out[1],228+19*detail,ice)*variation;
-    out[2]=mix(out[2],226+19*detail,ice)*variation;
+  const x=nx*cosPhase-nz*sinPhase, z=nx*sinPhase+nz*cosPhase;
+  // Synthetic, seam-free cloud structure, not a satellite weather field.
+  const warp=noise(x*3+9,ny*3+5,z*3+8)-.5;
+  const humid=noise(2.4*x+3,2.4*ny+11,2.4*z+5)-.5;
+  const a=x*7.3+warp*3.8,b=ny*12.5+x*2.8+warp*2.4,c=z*7.3-warp*4.1;
+  const coarse=.49*noise(a,b,c)+.29*noise(a*2.1+7,b*2.1+3,c*2.1+4);
+  const fine=(noise(a*4.6,b*4.6,c*4.6)-.5)*(1-smooth(.12,.42,footprint*46));
+  const filament=(noise(a*9.4+5,b*7.2,c*9.4+3)-.5)*(1-smooth(.12,.42,footprint*111));
+  const density=coarse+.11+.16*fine+.06*filament+.12*humid;
+  return .11*smooth(.40,.58,density)+.49*smooth(.49,.73,density);
+}
+
+// Only the presentation of these depths is artistic. Half-cell averaging
+// softens visible ETOPO pixel edges around shelving water without changing the
+// original height readout or giving the open ocean a fabricated photo layer.
+function oceanColor(nX,nY,nZ,lat,lon,depth,relief,footprint,out) {
+  const large=noise(nX*5.5+4,nY*5.5,nZ*5.5);
+  const detail=(noise(nX*33-3,nY*27+4,nZ*33+5)-.5)*(1-smooth(.12,.46,footprint*33));
+  if (relief&&depth>-2150) {
+    const stepX=180/relief.width,stepY=90/relief.height;
+    const neighbours=sampleEarthElevation(relief,lon-stepX,lat)+sampleEarthElevation(relief,lon+stepX,lat)
+      +sampleEarthElevation(relief,lon,lat-stepY)+sampleEarthElevation(relief,lon,lat+stepY);
+    depth=mix(depth,.25*neighbours,.42*smooth(-2150,-1150,depth));
+  }
+  const deep=relief?smooth(-6400,-1900,depth):.55;
+  const shelf=relief?smooth(-1750,160,depth):0;
+  const shallow=relief?smooth(-470,70,depth):0;
+  const variable=(large-.5)*9+detail*4;
+  const ice=smooth(78,87,Math.abs(lat)+large*3);
+  out[0]=mix(9+4*deep+5*shelf+7*shallow+variable*.23,211,ice);
+  out[1]=mix(42+12*deep+24*shelf+25*shallow+variable*.77,228,ice);
+  out[2]=mix(76+15*deep+18*shelf+14*shallow+variable,235,ice);
+}
+
+const reliefSample=[0,0,0], observed=[0,0,0,0];
+export function earthPixel(nx,ny,nz,incidence,viewCos,phase,out,showAtmosphere=true,ambient=.22,relief,lightVector,colorPixels,samplingScale=.004) {
+  const lon=Math.atan2(-nz,nx)/DEG, lat=Math.asin(Math.max(-1,Math.min(1,ny)))/DEG;
+  const radial=Math.sqrt(nx*nx+nz*nz);
+  const elevation=relief?sampleEarthTerrain(relief,lon,lat,radial,reliefSample)[0]:undefined;
+  const footprint=samplingScale/Math.max(.16,viewCos);
+  let rockLight=incidence;
+  if(onLand(lon,lat)) {
+    landColor(lon,lat,nx,ny,nz,out,elevation);
+    if(colorPixels) {
+      sampleEarthColor(colorPixels,lon,lat,observed);
+      const amount=.94*observed[3]/255;
+      for(let k=0;k<3;k++)out[k]=mix(out[k],observed[k]*.94+5,amount);
+    }
+    if(relief&&lightVector&&radial>.03&&incidence>0) {
+      // East and north tangent projections in the exact globe orientation.
+      const eastLight=(nz*lightVector.x-nx*lightVector.z)/radial;
+      const northLight=radial*lightVector.y-ny*(nx*lightVector.x+nz*lightVector.z)/radial;
+      const factor=mix(2.3,1.55,colorPixels?.width?observed[3]/255:0)*smooth(.03,.11,radial);
+      const sx=factor*reliefSample[1],sy=factor*reliefSample[2];
+      const local=(incidence-sx*eastLight-sy*northLight)/Math.sqrt(1+sx*sx+sy*sy);
+      rockLight=mix(incidence,local,smooth(0,.16,incidence));
+    }
   } else {
-    const depth=heights?Math.max(0,-h):3500;
-    const shelf=smooth(0,360,depth),slope=smooth(320,2300,depth),abyss=smooth(2000,6200,depth);
-    const lake=smooth(5,65,h),ice=smooth(79,87,Math.abs(lat)+(noise(40*nx,40*ny,40*nz)-.5)*4);
-    out[0]=mix(mix(mix(mix(mix(35,18,shelf),10,slope),8,abyss),36,lake),217,ice);
-    out[1]=mix(mix(mix(mix(mix(123,79,shelf),52,slope),36,abyss),86,lake),230,ice);
-    out[2]=mix(mix(mix(mix(mix(147,116,shelf),91,slope),68,abyss),109,lake),236,ice);
+    oceanColor(nx,ny,nz,lat,lon,elevation,relief,footprint,out);
   }
-  const exaggerate=land?4:2.6;
-  const e=Math.max(-1.45,Math.min(1.45,east*exaggerate)),n=Math.max(-1.45,Math.min(1.45,north*exaggerate));
-  let cosSurface=incidence;
-  if(light) {
-    const sinLon=Math.sin(phi),cosLon=Math.cos(phi);
-    const directE=-sinLon*light.x-cosLon*light.z;
-    const directN=-ny*cosLon*light.x+cosLat*light.y+ny*sinLon*light.z;
-    cosSurface=mix(incidence,(incidence-e*directE-n*directN)/Math.sqrt(1+e*e+n*n),.85);
-  }
-  const fill=1+Math.max(-.42,Math.min(.42,(.66*east-.76*north)*exaggerate))*.64;
-  const diffuse=Math.pow(Math.max(0,cosSurface),.63)*smooth(-.12,.06,incidence);
-  const colorLight=fill*(ambient+(1.08-ambient)*diffuse);
-  const alpha=showAtmosphere?cloudCover(nx,ny,nz,phase):0;
-  const cloudLight=.18+.88*Math.pow(Math.max(0,incidence+.028),.59);
-  const rim=showAtmosphere?Math.pow(1-sat(viewCos),3)*(.11+.63*diffuse):0;
-  out[0]=mix(out[0]*colorLight,237*cloudLight,alpha)+rim*35;
-  out[1]=mix(out[1]*colorLight,242*cloudLight,alpha)+rim*73;
-  out[2]=mix(out[2]*colorLight,248*cloudLight,alpha)+rim*118;
+  const diffuse=Math.pow(Math.max(0,rockLight+.014),.66)*smooth(-.04,.035,rockLight);
+  const light=ambient+(1.08-ambient)*diffuse;
+  const alpha=showAtmosphere?clouds(nx,ny,nz,phase,footprint):0;
+  const twilight=showAtmosphere?smooth(-.035,.08,incidence)*(1-smooth(.09,.38,incidence)):0;
+  const cloudDay=smooth(-.07,.085,incidence);
+  const cloudLight=.13+.89*Math.pow(Math.max(0,incidence+.025),.63)*cloudDay;
+  const texture=1+.24*(noise(nx*67+13,ny*63,nz*67+5)-.5)*(1-smooth(.14,.54,footprint*67));
+  const opacity=alpha*(.61+.39*cloudDay);
+  out[0]=mix(out[0]*light*(1+.07*twilight),240*cloudLight*texture*(1+.1*twilight),opacity);
+  out[1]=mix(out[1]*light*(1-.08*twilight),243*cloudLight*texture*(1-.08*twilight),opacity);
+  out[2]=mix(out[2]*light*(1-.20*twilight),250*cloudLight*texture*(1-.24*twilight),opacity);
   return out;
 }
+
 export function drawEarthThumbnail(canvas,{yaw=.26,pitch=.15,phase=0,showAtmosphere=true}={}) {
-  prepareEarth(()=>drawEarthThumbnail(canvas,{yaw,pitch,phase,showAtmosphere}),{radiusPx:Math.min(canvas.width,canvas.height)/2});
+  if (!map) prepareEarth(() => drawEarthThumbnail(canvas,{yaw,pitch,phase,showAtmosphere}));
   const ctx=canvas.getContext('2d');
   if(!ctx || !canvas.width || !canvas.height) return;
   const w=canvas.width,h=canvas.height, pixels=ctx.createImageData(w,h), rgb=[0,0,0];
@@ -126,7 +216,7 @@ export function drawEarthThumbnail(canvas,{yaw=.26,pitch=.15,phase=0,showAtmosph
       const u=(j+.5-w*.5)/radius, d=1-u*u-v*v;
       if(d<0) continue;
       const z=Math.sqrt(d), x=-sy*u-sp*cy*v+cp*cy*z, y=cp*v+sp*z, east=-cy*u+sp*sy*v-cp*sy*z;
-      earthPixel(x,y,east,z*.78-u*.52+v*.34,z,phase,rgb,showAtmosphere);
+      earthPixel(x,y,east,z*.78-u*.52+v*.34,z,phase,rgb,showAtmosphere,.22,undefined,undefined,undefined,1/radius);
       pixels.data[k]=rgb[0];pixels.data[k+1]=rgb[1];pixels.data[k+2]=rgb[2];
       pixels.data[k+3]=255*sat(d*radius);
     }
@@ -134,12 +224,170 @@ export function drawEarthThumbnail(canvas,{yaw=.26,pitch=.15,phase=0,showAtmosph
   ctx.putImageData(pixels,0,0);
 }
 
+// Coastlines remain vector edges; the optional elevation grid drives hillshade.
+const earthVertex = `
+out vec3 localPosition;
+out vec3 viewNormal;
+flat out vec3 localEye;
+void main() {
+  localPosition = position;
+  viewNormal = normalMatrix * normalize(position);
+  localEye=normalize(transpose(mat3(modelViewMatrix))*vec3(0.,0.,1.));
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+}`;
+
+const earthCommon = `
+precision highp sampler3D;
+uniform sampler3D field;
+uniform vec3 light;
+uniform float ambient;
+uniform float cloudPhase;
+uniform bool airVisible;
+uniform bool grid;
+in vec3 localPosition;
+in vec3 viewNormal;
+out vec4 pixel;
+const float PI=3.14159265359;
+float noise3(vec3 p) {
+  vec3 t=fract(p);
+  t=t*t*(3.-2.*t);
+  return texture(field,(floor(p)+t+.5)/32.).r;
+}
+vec2 angles(vec3 n) {
+  return vec2(atan(-n.z,n.x),asin(clamp(n.y,-1.,1.)));
+}
+float surfaceGrid(vec2 angle) {
+  vec2 cells=angle*(6./PI);
+  vec2 line=abs(fract(cells+.5)-.5)/max(fwidth(cells),vec2(.0001));
+  return 1.-smoothstep(.2,1.0,min(line.x,line.y));
+}
+float oval(vec2 ll, vec2 center, vec2 size) {
+  vec2 offset=(ll-center)/size;
+  return 1.-smoothstep(.65,1.25,dot(offset,offset));
+}
+`;
+
+const earthGround = earthCommon + `
+uniform highp sampler2D elevationField;
+uniform sampler2D earthColorField;
+uniform bool hasEarthColor;
+uniform bool hasRelief;
+uniform vec2 elevationTexel;
+// Input texels hold the high and low bytes of biased metres; linear RG
+// filtering preserves the same bilinear interpolation in decoded metres.
+float elevationAt(vec2 uv) {
+  return dot(texture(elevationField,uv).rg,vec2(65280.,255.))-16384.;
+}
+void main() {
+  vec3 n=normalize(localPosition);
+  vec2 angle=angles(n), ll=degrees(angle);
+  vec3 color;
+  vec2 uv=vec2(angle.x/(2.*PI)+.5,.5-angle.y/PI);
+  float elevation=hasRelief?elevationAt(uv):0.;
+  float incidence=dot(n,light);
+#ifdef LAND
+  float detail=noise3(24.*n)*.64+noise3(83.*n)*.36;
+  float arid=max(oval(ll,vec2(17,24),vec2(28,13)),oval(ll,vec2(48,25),vec2(13,10)));
+  arid=max(arid,oval(ll,vec2(134,-25),vec2(18,12)));
+  arid=max(arid,.78*oval(ll,vec2(70,35),vec2(20,10)));
+  arid=max(arid,.77*oval(ll,vec2(104,42),vec2(17,9)));
+  arid=max(arid,.70*oval(ll,vec2(-110,32),vec2(12,12)));
+  arid=max(arid,.73*oval(ll,vec2(23,-25),vec2(10,9)));
+  float forest=max(oval(ll,vec2(-62,-5),vec2(21,14)),oval(ll,vec2(20,0),vec2(16,10)));
+  forest=max(forest,1.-smoothstep(6.,17.,abs(ll.y)));
+  vec4 observed=hasEarthColor?texture(earthColorField,uv):vec4(0.);
+  float high=(oval(ll,vec2(84,31),vec2(15,5))+oval(ll,vec2(-70,-20),vec2(3,27))+
+              oval(ll,vec2(-113,44),vec2(5,14)))*smoothstep(.42,.82,detail);
+  if(hasRelief) high=smoothstep(1050.,3600.,elevation)*(.72+.28*detail);
+  color=mix(vec3(96,113,69),vec3(48,87,47),forest);
+  color=mix(color,vec3(205,174,120),arid);
+  color=mix(color,vec3(149,139,122),high)*(.79+detail*.41);
+  float ice=max(smoothstep(69.,78.,abs(ll.y)+detail*4.),oval(ll,vec2(-40,74),vec2(14,13)));
+  ice=max(ice,smoothstep(0.,1.,(-ll.y-60.)*.23));
+  if(hasRelief) {
+    float limit=6250.-.93*ll.y*ll.y;
+    ice=max(ice,.47*smoothstep(limit,limit+1550.,elevation));
+    float radial=length(n.xz);
+    if(radial>.03 && incidence>0.) {
+      vec2 e=vec2(elevationTexel.x,0.), s=vec2(0.,elevationTexel.y);
+      float east=(elevationAt(uv+e)-elevationAt(uv-e))/(80060457.8*e.x*radial);
+      float north=(elevationAt(uv-s)-elevationAt(uv+s))/(40030228.8*s.y);
+      vec3 tangentE=vec3(n.z/radial,0.,-n.x/radial);
+      vec3 tangentN=vec3(-n.y*n.x/radial,radial,-n.y*n.z/radial);
+      vec3 surfaceNormal=normalize(n-(east*tangentE+north*tangentN)*mix(2.3,1.55,observed.a)*smoothstep(.03,.11,radial));
+      incidence=mix(incidence,dot(surfaceNormal,light),smoothstep(0.,.16,incidence));
+    }
+  }
+  color=mix(color,vec3(217,227,232)+detail*vec3(30,23,22),ice);
+  color=mix(color,observed.rgb*(255.*.94)+5.,.94*observed.a);
+#else
+  float footprint=max(length(dFdx(n)),length(dFdy(n)));
+  float broad=noise3(n*5.5+vec3(4,0,0));
+  float detail=(noise3(n*vec3(33,27,33)+vec3(-3,4,5))-.5)
+                  *(1.-smoothstep(.12,.46,footprint*33.));
+  if(hasRelief && elevation>-2150.) {
+    vec2 e=vec2(elevationTexel.x*.5,0.),s=vec2(0.,elevationTexel.y*.5);
+    float average=.25*(elevationAt(uv+e)+elevationAt(uv-e)+elevationAt(uv+s)+elevationAt(uv-s));
+    elevation=mix(elevation,average,.42*smoothstep(-2150.,-1150.,elevation));
+  }
+  float deep=hasRelief?smoothstep(-6400.,-1900.,elevation):.55;
+  float shelf=hasRelief?smoothstep(-1750.,160.,elevation):0.;
+  float shallow=hasRelief?smoothstep(-470.,70.,elevation):0.;
+  float variable=(broad-.5)*9.+detail*4.;
+  vec3 water=vec3(9,42,76)+vec3(4,12,15)*deep+vec3(5,24,18)*shelf
+           +vec3(7,25,14)*shallow+variable*vec3(.23,.77,1.);
+  color=mix(water,vec3(211,228,235),smoothstep(78.,87.,abs(ll.y)+broad*3.));
+#endif
+  float diffuse=pow(max(0.,incidence+.014),.66)*smoothstep(-.04,.035,incidence);
+  float sunMu=dot(n,light);
+  float twilight=airVisible?smoothstep(-.035,.08,sunMu)*(1.-smoothstep(.09,.38,sunMu)):0.;
+  color=color*(ambient+(1.08-ambient)*diffuse)*(vec3(1.)+vec3(.07,-.08,-.20)*twilight)/255.;
+  if (grid) color=mix(color,vec3(.65,.90,.91),.65*surfaceGrid(angle));
+  pixel=vec4(color,1.);
+}`;
+
+const earthClouds = earthCommon + `
+void main() {
+  vec3 n=normalize(localPosition);
+  float c=cos(cloudPhase), s=sin(cloudPhase);
+  vec3 p=vec3(n.x*c-n.z*s,n.y,n.x*s+n.z*c);
+  float footprint=max(length(dFdx(p)),length(dFdy(p)));
+  float warp=noise3(p*3.+vec3(9,5,8))-.5;
+  float humid=noise3(p*2.4+vec3(3,11,5))-.5;
+  vec3 q=p*vec3(7.3,12.5,7.3)+vec3(warp*3.8,p.x*2.8+warp*2.4,-warp*4.1);
+  float coarse=.49*noise3(q)+.29*noise3(q*2.1+vec3(7,3,4));
+  float fine=(noise3(q*4.6)-.5)*(1.-smoothstep(.12,.42,footprint*46.));
+  float filament=(noise3(q*vec3(9.4,7.2,9.4)+vec3(5,0,3))-.5)*
+                 (1.-smoothstep(.12,.42,footprint*111.));
+  float density=coarse+.11+.16*fine+.06*filament+.12*humid;
+  float cover=.11*smoothstep(.40,.58,density)+.49*smoothstep(.49,.73,density);
+  if(cover<.0015) discard;
+  float sunMu=dot(n,light), day=smoothstep(-.07,.085,sunMu);
+  float twilight=smoothstep(-.035,.08,sunMu)*(1.-smoothstep(.09,.38,sunMu));
+  float grain=1.+.24*(noise3(p*vec3(67,63,67)+vec3(13,0,5))-.5)*(1.-smoothstep(.14,.54,footprint*67.));
+  float intensity=(.13+.89*pow(max(0.,sunMu+.025),.63)*day)*grain;
+  pixel=vec4(intensity*vec3(.941,.953,.98)*(vec3(1.)+vec3(.1,-.08,-.24)*twilight),cover*(.61+.39*day));
+}`;
+
+const earthAir = earthCommon + earthAtmosphereGLSL + `
+flat in vec3 localEye;
+void main() {
+  vec3 n=normalize(localPosition);
+  float eyeN=clamp(dot(n,localEye),0.,1.);
+  float impact2=AIR_RADIUS*AIR_RADIUS*(1.-eyeN*eyeN);
+  float observerSun=dot(light,localEye);
+  float tangentSun=AIR_RADIUS*(dot(n,light)-eyeN*observerSun);
+  float footprint=clamp(fwidth(impact2)*.63,.00018,.012);
+  pixel=airScatter(impact2,tangentSun,observerSun,footprint);
+  if(pixel.a<.0005)discard;
+}`;
+
 function landGeometry(T, data) {
   const count=data.coordinates.length/2;
   const vertices=new Float32Array(count*3);
   for(let i=0;i<count;i++) {
-    const lon=data.coordinates[i*2]*DEG/data.scale;
-    const lat=data.coordinates[i*2+1]*DEG/data.scale;
+    const lon=data.coordinates[i*2]*DEG/100;
+    const lat=data.coordinates[i*2+1]*DEG/100;
     const cos=Math.cos(lat);
     vertices[i*3]=cos*Math.cos(lon);
     vertices[i*3+1]=Math.sin(lat);
@@ -152,67 +400,90 @@ function landGeometry(T, data) {
   return geometry;
 }
 
-function numericTexture(T,bytes,width,height,format) {
-  const texture=new T.DataTexture(bytes,width,height,format,T.UnsignedByteType);
-  texture.minFilter=texture.magFilter=T.NearestFilter;
-  texture.unpackAlignment=1;texture.needsUpdate=true;
-  return texture;
-}
 export function createEarthSurface(T,sphereGeometry,invalidate) {
   const group=new T.Group();
-  const volume=new T.Data3DTexture(Uint8Array.from(lattice,n=>Math.round(n*255)),32,32,32);
-  volume.format=T.RedFormat;volume.type=T.UnsignedByteType;
+  const volume=new T.Data3DTexture(Uint8Array.from(lattice, n=>Math.round(n*255)),32,32,32);
+  volume.format=T.RedFormat;
+  volume.type=T.UnsignedByteType;
   volume.minFilter=volume.magFilter=T.LinearFilter;
   volume.wrapS=volume.wrapT=volume.wrapR=T.RepeatWrapping;
   volume.needsUpdate=true;
+  const blankRelief=new T.DataTexture(new Uint8Array([64,0]),1,1,T.RGFormat,T.UnsignedByteType);
+  blankRelief.needsUpdate=true;
+  const manager=createEarthReliefManager(invalidate), colorManager=createEarthColorManager(invalidate);
+  const blankColor=new T.DataTexture(new Uint8Array([0,0,0,0]),1,1);
+  blankColor.needsUpdate=true;
   const uniforms={field:{value:volume},light:{value:new T.Vector3(1,0,0)},grid:{value:false},
-    terrain:{value:null},terrainSize:{value:new T.Vector2(1,1)},hasTerrain:{value:false},
-    biome:{value:null},hasBiome:{value:false},cloudPhase:{value:0},ambient:{value:.22}};
+    cloudPhase:{value:0},ambient:{value:.22},hasRelief:{value:false},airVisible:{value:true},
+    earthColorField:{value:blankColor},hasEarthColor:{value:false},
+    elevationField:{value:blankRelief},elevationTexel:{value:new T.Vector2(1,1)}};
+  let activeGrid, reliefTexture, activeImage, colorTexture;
   const shader=(fragmentShader,options={})=>new T.ShaderMaterial({vertexShader:earthVertex,
     fragmentShader,uniforms,glslVersion:T.GLSL3,...options});
   const ocean=new T.Mesh(sphereGeometry,shader(earthGround));
+  // Coast triangles span at most 3°. The small shell offset keeps their chords
+  // clear of the curved ocean mesh without making coastline geometry flicker.
   const landMaterial=shader(earthGround,{defines:{LAND:1}});
   const cloudShell=new T.Mesh(sphereGeometry,shader(earthClouds,{transparent:true,depthWrite:false}));
   const airShell=new T.Mesh(sphereGeometry,shader(earthAir,{transparent:true,depthWrite:false}));
-  cloudShell.scale.setScalar(1.003);
-  airShell.scale.setScalar(1.016);
+  cloudShell.scale.setScalar(1.0019);
+  airShell.scale.setScalar(EARTH_AIR_RADIUS);
   cloudShell.renderOrder=2;
   airShell.renderOrder=3;
   group.add(ocean,cloudShell,airShell);
-  let land,landSource,heightSource,live=true;
-  const refresh=()=>{if(live)invalidate();};
+  let land, live=true;
+  prepareEarth().then(data=>{
+    if(!live || !data) return;
+    land=new T.Mesh(landGeometry(T,data),landMaterial);
+    land.scale.setScalar(1.0011);
+    group.add(land);
+    invalidate();
+  });
   return {
     group,
-    update({light,grid=false,phase=0,ambient=.22,showAtmosphere=true,radiusPx=64,highDetail=false,maxTextureSize=8192}) {
-      const data=geography(refresh,{radiusPx,highDetail,maxTextureSize});
-      if(data.land && landSource!==data.land) {
-        if(land){group.remove(land);land.geometry.dispose();}
-        landSource=data.land;
-        land=new T.Mesh(landGeometry(T,landSource),landMaterial);
-        land.scale.setScalar(1.0011);group.add(land);
+    update({light,grid=false,phase=0,ambient=.22,showAtmosphere=true,reliefLevel=null,colorLevel=null}) {
+      const info=manager.update(reliefLevel);
+      const gridData=info.grid, color=colorManager.update(colorLevel);
+      const image=color.colorImage;
+      if(image&&image!==activeImage) {
+        colorTexture?.dispose();
+        colorTexture=new T.Texture(image);
+        colorTexture.flipY=false;
+        colorTexture.wrapS=T.RepeatWrapping;
+        colorTexture.minFilter=T.LinearMipmapLinearFilter;
+        colorTexture.magFilter=T.LinearFilter;
+        colorTexture.anisotropy=4;
+        colorTexture.needsUpdate=true;
+        uniforms.earthColorField.value=colorTexture;
+        activeImage=image;
       }
-      if(data.heights && heightSource!==data.heights) {
-        heightSource=data.heights;
-        uniforms.terrain.value?.dispose();
-        uniforms.terrain.value=numericTexture(T,heightSource.packed,heightSource.width,heightSource.height,T.RGFormat);
-        uniforms.terrainSize.value.set(heightSource.width,heightSource.height);
-        uniforms.hasTerrain.value=true;
+      uniforms.hasEarthColor.value=!!image;
+      if (gridData&&gridData!==activeGrid) {
+        reliefTexture?.dispose();
+        reliefTexture=new T.DataTexture(gridData.packed,gridData.width,gridData.height,T.RGFormat,T.UnsignedByteType);
+        // Pixel-center coordinates, repeat at ±180°, and no latitude wrapping.
+        reliefTexture.wrapS=T.RepeatWrapping;
+        reliefTexture.minFilter=reliefTexture.magFilter=T.LinearFilter;
+        reliefTexture.needsUpdate=true;
+        activeGrid=gridData;
+        uniforms.elevationField.value=reliefTexture;
+        uniforms.elevationTexel.value.set(1/gridData.width,1/gridData.height);
       }
-      if(data.biomes && !uniforms.hasBiome.value) {
-        uniforms.biome.value=numericTexture(T,data.biomes.data,data.biomes.width,data.biomes.height,T.RedFormat);
-        uniforms.hasBiome.value=true;
-      }
+      uniforms.hasRelief.value=!!gridData;
       uniforms.light.value.copy(light);
       uniforms.grid.value=grid;
       uniforms.cloudPhase.value=phase;
       uniforms.ambient.value=ambient;
+      uniforms.airVisible.value=showAtmosphere;
       cloudShell.visible=airShell.visible=showAtmosphere;
-      return data.info;
+      return {...info,colorWidth:color.colorWidth,colorPending:color.colorPending};
     },
     dispose() {
-      live=false;land?.geometry.dispose();volume.dispose();
-      uniforms.terrain.value?.dispose();uniforms.biome.value?.dispose();
-      for(const material of [ocean.material,landMaterial,cloudShell.material,airShell.material])material.dispose();
+      live=false;
+      land?.geometry.dispose();
+      for(const material of [ocean.material,landMaterial,cloudShell.material,airShell.material]) material.dispose();
+      volume.dispose();blankRelief.dispose();reliefTexture?.dispose();manager.dispose();
+      blankColor.dispose();colorTexture?.dispose();colorManager.dispose();
     }
   };
 }

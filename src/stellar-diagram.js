@@ -2,6 +2,8 @@ import { sampleSunSurface } from './sun-surface.js';
 
 const PI=Math.PI, TAU=2*PI;
 const clamp=(v,min=0,max=1)=>Math.max(min,Math.min(max,v));
+// Rerasterize the surface as well as the labels on high-density displays and in exports.
+const liveDpr=(w,h)=>Math.min(3,Math.max(1,globalThis.devicePixelRatio||1),Math.sqrt(5_000_000/(w*h)));
 const ORANGE=[253,161,69], RED=[248,100,44], BLUE=[155,212,244];
 const stages={
   'main-sequence':{size:.87,tint:ORANGE,core:.235,radiative:.70,labels:[['对流区',.85],['辐射区',.51],['氢聚变核心',.12]]},
@@ -45,6 +47,8 @@ function makeDisk(id,m,section,n) {
   const out=makeCanvas();out.width=out.height=n;
   const ctx=out.getContext('2d'),img=ctx.createImageData(n,n),pixels=img.data,{R,U,F}=section;
   const tint=m.tint, dwarf=m.dwarf, dark=m.dark, solarColor=[0,0,0];
+  const redGiant=id==='red-giant'||id==='agb';
+  const cellSize=redGiant?8:id==='subgiant'?14:24;
   for(let py=0,k=0;py<n;py++) {
     const v=1-(py+.5)*2/n;
     for(let px=0;px<n;px++,k+=4) {
@@ -97,8 +101,11 @@ function makeDisk(id,m,section,n) {
         sampleSunSurface(x,y,z,depth,0,n*.5,solarColor);
         [a,b,c]=solarColor;
       }else{
-        const grain=noise(x*61,y*61,z*61),cells=noise(x*19,y*19,z*19),large=noise(x*5,y*5,z*5);
-        const limb=.58+.42*Math.pow(depth,.60),scale=.81+.21*grain+.19*cells+.09*large;
+        const grain=noise(x*61,y*61,z*61),cells=noise(x*cellSize,y*cellSize,z*cellSize),large=noise(x*5,y*5,z*5);
+        // Illustration only: cool evolved stars use larger, more irregular convective cells.
+        const cellEdges=redGiant? .11*(1-Math.abs(2*cells-1))**2 : 0;
+        const micro=n>=400 ? .045*(noise(x*173,y*173,z*173)-.5) : 0;
+        const limb=.58+.42*Math.pow(depth,.60),scale=.79+.20*grain+.22*cells+.11*large+cellEdges+micro;
         if(dwarf){
           const shade=(dark ? .14+.12*depth : .74+.24*depth)*(.98+.02*grain);
           const rim=Math.exp(-(1-Math.sqrt(rr))*.9/.016);
@@ -167,21 +174,24 @@ export function createStellarDiagram(container) {
   const reduced=matchMedia('(prefers-reduced-motion: reduce)'),abort=new AbortController();
   let current='main-sequence',stage={},width=0,height=0,pixelRatio=1,disposed=false;
   let yaw=.41,pitch=.30,drag=null,moved=false,raf=0,fade=null,still=null,prevImage=null;
-  let sample=null, surfaceTile=null, surfaceKey='';
-  const nebulaTile=nebula(370);
+  let sample=null, surfaceTile=null, surfaceKey='', nebulaTile=null, nebulaSize=0;
+  const compass='模型示意 · 非观测照片';
   function request(){if(!raf&&!disposed)raf=requestAnimationFrame(render);}
   function resize(){
     const box=container.getBoundingClientRect();
     if(!box.width||!box.height)return;
-    const w=Math.round(box.width),h=Math.round(box.height),p=Math.min(2,devicePixelRatio||1);
+    const w=Math.max(1,Math.round(box.width)),h=Math.max(1,Math.round(box.height)),p=liveDpr(w,h);
     if(w===width && h===height && p===pixelRatio)return;
     width=w;height=h;pixelRatio=p;canvas.width=Math.round(width*p);canvas.height=Math.round(height*p);
     still=null;prevImage=null;fade=null;request();
   }
-  function draw() {
-    const m=stages[current],w=width,h=height,mini=w<450;
-    const stageCanvas=makeCanvas();stageCanvas.width=canvas.width;stageCanvas.height=canvas.height;
-    const g=stageCanvas.getContext('2d');g.scale(pixelRatio,pixelRatio);
+  function draw({w=width,h=height,ratio=pixelRatio,exporting=false,attribution=compass}={}) {
+    const id=current,m=stages[id],mini=w<450;
+    const stageCanvas=makeCanvas();
+    stageCanvas.width=Math.round(w*ratio);stageCanvas.height=Math.round(h*ratio);
+    const g=stageCanvas.getContext('2d');
+    g.scale(stageCanvas.width/w,stageCanvas.height/h);
+    g.imageSmoothingQuality='high';
     stars(g,w,h);
     const r0=Math.min(w*(mini?.273:.253),h*.375);
     const modelRadius=sample?.radiusSolar;
@@ -195,7 +205,14 @@ export function createStellarDiagram(container) {
     g.textAlign='right';g.fillStyle='#83909a';g.fillText(m.dwarf?'遗骸放大示意':'尺寸不按比例',w-14,18);g.textAlign='left';
     if(m.nebula){
       const span=r*2.52;
-      g.drawImage(nebulaTile,cx-span/2,cy-span/2,span,span);
+      const n=clamp(Math.ceil(r0*2.62*ratio/32)*32,192,exporting?2304:960);
+      let art;
+      if(exporting) art=nebula(n);
+      else {
+        if(nebulaSize!==n){nebulaTile=nebula(n);nebulaSize=n;}
+        art=nebulaTile;
+      }
+      g.drawImage(art,cx-span/2,cy-span/2,span,span);
       glow(g,cx,cy,r*.24,[114,193,251],.84);
       g.fillStyle='#dff8ff';g.beginPath();g.arc(cx,cy,Math.max(2.3,r*.032),0,TAU);g.fill();
     }else{
@@ -204,10 +221,15 @@ export function createStellarDiagram(container) {
         corona.addColorStop(0,rgba(m.tint,.42));corona.addColorStop(.24,rgba(m.tint,m.dwarf?.17:.25));corona.addColorStop(.61,rgba(m.tint,.065));corona.addColorStop(1,rgba(m.tint,0));
         g.fillStyle=corona;g.fillRect(cx-1.5*r,cy-1.5*r,3*r,3*r);
       }
-      const n=clamp(Math.round(2*r0*pixelRatio),120,drag?212:500);
-      const key=[current,n,yaw,pitch].join('/');
-      if(key!==surfaceKey){surfaceTile=makeDisk(current,m,basis,n);surfaceKey=key;}
-      g.drawImage(surfaceTile,cx-r,cy-r,2*r,2*r);
+      const n=clamp(Math.ceil(2*r0*ratio/32)*32,128,exporting?2560:drag?320:1536);
+      let art;
+      if(exporting)art=makeDisk(id,m,basis,n);
+      else {
+        const key=[id,n,yaw,pitch].join('/');
+        if(key!==surfaceKey){surfaceTile=makeDisk(id,m,basis,n);surfaceKey=key;}
+        art=surfaceTile;
+      }
+      g.drawImage(art,cx-r,cy-r,2*r,2*r);
     }
     const xLegend=w*(mini?.704:.717);
     const labels=m.nebula?[['电离气体包层',.77],['裸露的热核心',.02]]:m.labels;
@@ -231,7 +253,27 @@ export function createStellarDiagram(container) {
     arrow(g,start+14,y,start,y,gravity);g.fillStyle='#b8c5cd';g.fillText(left,start+20,y);
     const next=start+42+g.measureText(left).width;
     arrow(g,next,y,next+14,y,support);g.fillStyle='#c6c0b6';g.fillText(right,next+19,y);
+    if(exporting) {
+      g.textAlign='left';
+      g.fillStyle='#d8e3eb';g.font='600 18px "Microsoft YaHei", system-ui, sans-serif';
+      g.fillText(stage.name||'太阳演化',14,42,w-28);
+      g.fillStyle='#99aebc';g.font='11px "Microsoft YaHei", system-ui, sans-serif';
+      g.textAlign='right';g.fillText(String(attribution||compass),w-15,h-39,w-30);
+    }
     return stageCanvas;
+  }
+  async function exportPng({width:requestedWidth=3840,height:requestedHeight=2160,attribution=compass}={}) {
+    if(disposed)throw new Error('Stellar diagram was disposed');
+    if(!Number.isFinite(requestedWidth)||!Number.isFinite(requestedHeight)||
+       requestedWidth<320||requestedHeight<240||requestedWidth>8192||requestedHeight>8192||
+       requestedWidth*requestedHeight>18_000_000)throw new RangeError('Unsupported export dimensions');
+    const outW=Math.round(requestedWidth),outH=Math.round(requestedHeight);
+    // Use a separate render target with the exact requested dimensions.
+    const ratio=outW/Math.min(1200,outW),w=outW/ratio,h=outH/ratio;
+    const result=draw({w,h,ratio,exporting:true,attribution});
+    const blob=await new Promise((resolve,reject)=>result.toBlob(value=>
+      value ? resolve(value) : reject(new Error('PNG encoder failed')),'image/png'));
+    return {blob,width:result.width,height:result.height};
   }
   function render(now){
     raf=0;if(disposed||!width||!height)return;
@@ -273,5 +315,5 @@ export function createStellarDiagram(container) {
     else orbit(({ArrowLeft:-8,ArrowRight:8})[e.key]||0,({ArrowUp:7,ArrowDown:-7})[e.key]||0);
   });
   const observer=new ResizeObserver(resize);observer.observe(container);resize();update({id:current},0);
-  return {update,destroy(){disposed=true;observer.disconnect();abort.abort();cancelAnimationFrame(raf);canvas.remove();still=prevImage=surfaceTile=null;}};
+  return {update,exportPng,destroy(){disposed=true;observer.disconnect();abort.abort();cancelAnimationFrame(raf);canvas.remove();still=prevImage=surfaceTile=nebulaTile=null;}};
 }

@@ -2,7 +2,7 @@
 <html lang="zh-CN">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <meta name="theme-color" content="#0c0e10" />
     <meta
       name="description"
@@ -86,6 +86,34 @@
           </aside>
           <section class="viewport panel" id="viewport" aria-label="三维轨道视图">
             <div id="scene"></div>
+            <section id="earth-map" class="earth-map" aria-label="地球高清卫星地图" hidden>
+              <div id="earth-map-tiles" tabindex="0" aria-label="卫星影像。拖动平移，加减键缩放，Escape 回到三维地球。"></div>
+              <div class="earth-map-top">
+                <div class="earth-map-title">
+                  <strong>地球 · 高清卫星影像</strong>
+                  <span id="earth-map-native">正在准备区域影像</span>
+                </div>
+                <button type="button" id="earth-map-back" class="small-button">返回三维地球</button>
+              </div>
+              <div class="earth-map-actions">
+                <select id="earth-map-place" aria-label="定位到地区">
+                  <option value="">前往地区</option><option value="huaihua">怀化市区</option><option value="hongkong">香港维港</option><option value="tibet">青藏高原</option><option value="sf">金门大桥 · 航拍示例</option>
+                </select>
+                <select id="earth-map-source" aria-label="选择影像来源">
+                  <option value="sentinel">全球 · Sentinel-2 约 10 m</option><option value="naip">美国本土 · USGS 航拍</option>
+                </select>
+              </div>
+              <div class="earth-map-zoom">
+                <button type="button" id="earth-map-zoom-in" aria-label="放大卫星地图">+</button>
+                <button type="button" id="earth-map-zoom-out" aria-label="缩小卫星地图">−</button>
+                <button type="button" id="earth-map-fullscreen" aria-label="全屏查看地图" aria-pressed="false">⤢</button>
+              </div>
+              <div id="earth-map-status" class="earth-map-status" role="status"></div>
+              <div class="earth-map-bottom">
+                <span id="earth-map-info"></span>
+                <span id="earth-map-credit"><a href="https://cloudless.eox.at/" target="_blank" rel="noreferrer">EOxCloudless</a> by EOX IT Services GmbH · Contains modified Copernicus Sentinel data 2024 &amp; 2025<span id="earth-map-naip-credit" hidden> · <a href="https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer" target="_blank" rel="noreferrer">USGS / USDA NAIP+</a></span></span>
+              </div>
+            </section>
             <div class="view-head">
               <div class="view-id">
                 <span class="light-dot"></span><strong id="view-name">轨道视图</strong>
@@ -111,7 +139,7 @@
                 <i data-icon="minus"></i></button
               ><button id="reset-view" aria-label="重置视角" title="重置视角">
                 <i data-icon="target"></i></button
-              ><button id="fullscreen" aria-label="展开视窗" title="展开视窗">
+              ><button id="fullscreen" aria-pressed="false" aria-label="展开视窗" title="展开视窗">
                 <i data-icon="expand"></i>
               </button>
             </div>
@@ -130,6 +158,7 @@
                 <i data-icon="sliders"></i><span>图层</span>
               </button>
             </div>
+            <div id="earth-crosshair" aria-hidden="true" hidden></div>
             <div id="zoom-layer-status" class="zoom-layer-status" aria-live="polite" hidden></div>
             <div id="layers" class="layer-pop" hidden>
               <label><input id="orbits" type="checkbox" checked />瞬时密切轨道</label
@@ -139,6 +168,44 @@
           </section>
           <aside class="profile panel" id="profile" aria-label="天体档案"></aside>
         </div>
+        <section id="earth-display" class="panel earth-display" aria-label="地球地形与高程" hidden>
+          <div class="earth-data-title">
+            <strong>地球地形</strong><span id="earth-resolution">正在准备 NOAA 高程数据</span><span id="earth-color">正在准备地表影像</span>
+          </div>
+          <div class="earth-data-values" aria-label="画面中心">
+            <span id="earth-coordinates">中心坐标 · —</span>
+            <span id="earth-elevation">高程 · —</span>
+          </div>
+          <label class="earth-sites">定位
+            <select id="earth-location">
+              <option value="">选择观测地点</option>
+              <option value="tibet">青藏高原</option>
+              <option value="andes">安第斯高原</option>
+              <option value="greenland">格陵兰冰盖</option>
+              <option value="pacific">中太平洋</option>
+              <option value="deadSea">死海附近</option>
+            </select>
+          </label>
+          <button type="button" id="earth-map-open" class="small-button">打开高清卫星地图</button>
+          <small>继续放大可进入卫星地图。圆心标记指向画面中心。读数是 NOAA 网格插值，非单点测量；负值也可能是低于海平面的陆地。陆地底色：11 月 13 日至 12 月 1 日的多日合成，可能留有薄云或缺测；独立云层为示意。</small>
+        </section>
+        <section id="ton-display" class="panel ton-display" aria-label="黑洞光谱与曝光" hidden>
+          <div class="ton-heading">
+            <strong>可见光模拟</strong>
+            <span id="ton-luminance">亮度计算中…</span>
+          </div>
+          <label class="ton-observer">观测位置
+            <select id="ton-observer" title="改变宇宙红移，不改变镜头方向">
+              <option value="local">类星体附近（远离盘面）</option>
+              <option value="earth">计入到地球的宇宙红移</option>
+            </select>
+          </label>
+          <label class="ton-exposure" for="ton-exposure">屏幕曝光
+            <input id="ton-exposure" type="range" min="-8" max="12" step="0.5" value="0" />
+            <output id="ton-ev" for="ton-exposure">0 EV</output>
+          </label>
+          <small>颜色来自热辐射光谱。曝光只改变画面，不改变模型亮度；屏幕不能复制实际亮度。</small>
+        </section>
         <section class="timeline panel" aria-label="星历时间轴">
           <div class="timeline-actions">
             <h2><i data-icon="clock"></i>时间控制</h2>

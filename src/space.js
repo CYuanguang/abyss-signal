@@ -3,11 +3,12 @@ import { bodyById } from '../data/bodies.js';
 import { AU, TAU, ids, names, visualRadii, clamp, mapDistance, toWorld, bodyFrame, orbitPoints, drawSky } from './space-math.js';
 import { createGpu } from './space-gl.js';
 import { createSoftware } from './space-cpu.js';
-import { frameRatio, exportRatio } from './render-quality.js';
+import { frameRatio, exportRatio, blackHoleExportRatio } from './render-quality.js';
 import { drawSunAtmosphere } from './sun-surface.js';
-import { drawBlackHole } from './black-hole.js';
+import { drawBlackHole, exportBlackHole } from './black-hole.js';
 import { blackHole } from '../data/black-hole.js';
 import { zoomLayer } from './zoom-layer.js';
+import { sampleEarthElevation } from './earth-relief.js';
 
 const UP=new Vector3(0,1,0), ORIGIN=new Vector3(), unitView=()=>({yaw:.38,pitch:.23,zoom:1});
 const defaultOverview=()=>({yaw:-.70,pitch:.56,zoom:1});
@@ -59,7 +60,7 @@ export function createSpace(container,{onSelect=()=>{},onViewChange=()=>{},onRen
   container.append(host);
   const sky=canvasLayer(host), paths=canvasLayer(host), glLayer=canvasLayer(host), overlay=canvasLayer(host);
   let mounted=true,frame=0,w=1,h=1,dpr=1,skyCtx,hud,transition=null,overlayFade=null;
-  let textureInfo=null;
+  let textureInfo=null,thisBlackHole=null;
   let hits=[],hover=null,overview=defaultOverview(),focus=unitView(),linked=unitView(),compareZoom=1,activeCompare=null,pathsNeedUpdate=true,overviewPaths=[];
   const perBody=new Map(),pointers=new Map();
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
@@ -93,7 +94,7 @@ export function createSpace(container,{onSelect=()=>{},onViewChange=()=>{},onRen
   function makeItem(i,c,rect,center,radius,pixels,isOverview) {
     const p=pixelsAt(center,c,rect);
     const detail=state.mode==='focus'?zoomLayer(ids[i],focus.zoom):null;
-    return {...p,i,id:ids[i],r:radius*pixels,radius,center,frame:bodyFrame(i,state.timeMs),light:illumination(i,c,state.standardLight&&!isOverview),grid:state.grid&&!isOverview,overview:isOverview,hd:isHd(),
+    return {...p,i,id:ids[i],r:radius*pixels,radius,center,frame:bodyFrame(i,state.timeMs),light:illumination(i,c,state.standardLight&&!isOverview),grid:state.grid&&!isOverview,overview:isOverview,hd:isHd(),focus:state.mode==='focus',zoom:state.mode==='focus'?focus.zoom:1,
       motionSeconds,preview,exporting,moving:!!pointers.size||!!state.spin||!!transition,
       showAtmosphere:isOverview||state.mode==='compare'||state.showAtmosphere!==false,useSurface:detail?.layer==='surface',closeDetail:!!detail?.near,rect};
   }
@@ -201,8 +202,9 @@ export function createSpace(container,{onSelect=()=>{},onViewChange=()=>{},onRen
           shadowRadiusPx*=1-.84*rest;
           if(fade<1) invalidate(); else transition=null;
         }
-        drawBlackHole(hud,{centerX,centerY,x:v.x,y:v.y,width:v.w,height:v.h,shadowRadiusPx,yaw:orbit.yaw,pitch:orbit.pitch,
-          phase:motionSeconds*.06,grid:state.grid,standardLight:state.standardLight});
+        thisBlackHole = drawBlackHole(hud,{centerX,centerY,x:v.x,y:v.y,width:v.w,height:v.h,shadowRadiusPx,yaw:orbit.yaw,pitch:orbit.pitch,
+          phase:motionSeconds*.06,grid:state.grid,standardLight:state.standardLight,earth:state.tonEarth,ev:state.tonEV,
+          moving:!!(pointers.size||transition||state.spin),hd:isHd()});
         hits.push({id,rect:v,x:v.x+v.w/2,y:v.y+v.h/2,r:shadowRadiusPx});
         if(compare) compareLabel(v,blackHole.name);
         continue;
@@ -245,11 +247,20 @@ export function createSpace(container,{onSelect=()=>{},onViewChange=()=>{},onRen
     previousTick=animate?now:0;
     clearTimeout(animationTimer);
     if(animate) animationTimer=setTimeout(invalidate,gpu?32:65);
-    textureInfo=null;
+    textureInfo=null;thisBlackHole=null;
     skyCtx.clearRect(0,0,w,h);hud.clearRect(0,0,w,h);gpu?.clear(w,h);
     if(state.mode==='overview')drawOverview();else drawDetails(now);
     gpu?.trim();
-    if(state.mode==='focus') onRenderInfo({zoom:focus.zoom,earthReliefWidth:textureInfo?.earthReliefWidth||0,earthHdCoast:!!textureInfo?.earthHdCoast,textureWidth:textureInfo?.width||0,textureTarget:textureInfo?.target,texturePending:!!textureInfo?.pending,width:overlay.width,height:overlay.height});
+    if(state.mode==='focus') {
+      let earthCenter=null;
+      if(state.selected==='earth') {
+        const v=direction(focus);
+        const lon=Math.atan2(-v.z,v.x)*180/Math.PI,lat=Math.asin(clamp(v.y,-1,1))*180/Math.PI;
+        const e=textureInfo?.grid?sampleEarthElevation(textureInfo.grid,lon,lat):null;
+        earthCenter={lon,lat,elevation:Number.isFinite(e)?e:null,level:textureInfo?.level,targetLevel:textureInfo?.targetLevel,colorWidth:textureInfo?.colorWidth,colorPending:textureInfo?.colorPending};
+      }
+      onRenderInfo({zoom:focus.zoom,textureWidth:textureInfo?.width||0,textureTarget:textureInfo?.target,texturePending:!!textureInfo?.pending,earthCenter,blackHoleFrame:thisBlackHole,width:overlay.width,height:overlay.height});
+    }
   }
   function localPoint(e) {const r=host.getBoundingClientRect();return {x:e.clientX-r.left,y:e.clientY-r.top};}
   function picked(p) {
@@ -277,7 +288,7 @@ export function createSpace(container,{onSelect=()=>{},onViewChange=()=>{},onRen
   const listen=(name,fn,opts={})=>host.addEventListener(name,fn,{...opts,signal:abort.signal});
   let gesture=null;
   listen('pointerdown',e=>{
-    if(e.pointerType==='mouse'&&e.button!==0)return;
+    if((e.pointerType==='mouse'&&e.button!==0)||pointers.size>=2)return;
     const p=localPoint(e);host.focus({preventScroll:true});host.setPointerCapture(e.pointerId);pointers.set(e.pointerId,p);
     if(state.mode==='compare')activeCompare=picked(p)?.id || activeCompare;
     if(pointers.size===1)gesture={origin:p,moved:false};else if(gesture)gesture.moved=true;
@@ -297,13 +308,14 @@ export function createSpace(container,{onSelect=()=>{},onViewChange=()=>{},onRen
     pointers.set(e.pointerId,p);
   });
   function release(e) {
+    if(!pointers.has(e.pointerId))return;
     const p=localPoint(e);
-    if(e.type==='pointerup' && pointers.size===1 && !gesture?.moved && state.mode==='overview') {
+    if(e.type==='pointerup' && pointers.size===1 && gesture && !gesture.moved && length(p,gesture.origin)<=4 && state.mode==='overview') {
       const hit=picked(p);if(hit)onSelect(hit.id);
     }
     pointers.delete(e.pointerId);invalidate();if(!pointers.size){gesture=null;host.style.cursor='grab';}
   }
-  listen('pointerup',release);listen('pointercancel',release);
+  listen('pointerup',release);listen('pointercancel',release);listen('lostpointercapture',release);
   listen('pointerleave',()=>{hover=null;invalidate();});
   listen('wheel',e=>{e.preventDefault();if(state.mode==='compare')activeCompare=picked(localPoint(e))?.id || activeCompare;zoom(Math.exp(-clamp(e.deltaY*(e.deltaMode===1?16:1),-280,280)*.0016));},{passive:false});
   listen('keydown',e=>{
@@ -315,18 +327,6 @@ export function createSpace(container,{onSelect=()=>{},onViewChange=()=>{},onRen
   const observer=new ResizeObserver(resize);observer.observe(host);resize();
   function startFocus(id) {
     const i=ids.indexOf(id),v=unitView(),p=state.positions[id];
-    if(id==='earth') {
-      // Choose a sunlit landmass for the first view. A shared camera still restores the exact viewpoint.
-      const targets=[[25,18],[104,31],[-63,-12],[-98,35],[136,-24],[82,24],[36,-10]];
-      const sunlight=p&&!state.standardLight ? toWorld(p).normalize().negate().applyQuaternion(bodyFrame(i,state.timeMs).invert()) : null;
-      let best=-Infinity;
-      for(const [lon,lat] of targets) {
-        const candidate={yaw:(lon+90)*Math.PI/180,pitch:lat*Math.PI/180,zoom:1};
-        const score=sunlight?direction(candidate).dot(sunlight):1;
-        if(score>best) {best=score;v.yaw=candidate.yaw;v.pitch=candidate.pitch;}
-      }
-      return v;
-    }
     if(!p||!i||state.standardLight)return v;
     const l=toWorld(p).normalize().negate().applyQuaternion(bodyFrame(i,state.timeMs).invert());
     v.yaw=Math.atan2(l.x,l.z)+.51;
@@ -368,8 +368,23 @@ export function createSpace(container,{onSelect=()=>{},onViewChange=()=>{},onRen
     transition=null;
     invalidate();
   }
-  async function snapshot() {
+  async function snapshot(onProgress) {
     if(!skyCtx || !host.clientWidth || !host.clientHeight) return null;
+    if(state.mode==='focus' && state.selected===blackHole.id) {
+      const width=w,height=h;
+      const portable=matchMedia('(pointer: coarse)').matches || (navigator.deviceMemory ?? 8)<4;
+      const scale=blackHoleExportRatio(width,height,portable);
+      const params={...focus,width,height,scale,phase:motionSeconds*.06,grid:state.grid,standardLight:state.standardLight,earth:state.tonEarth,ev:state.tonEV};
+      const picture=document.createElement('canvas');
+      try {
+        drawSky(picture,width,height,scale);
+        await exportBlackHole(picture.getContext('2d'),params,onProgress);
+        const blob=await new Promise(resolve=>picture.toBlob(resolve,'image/png'));
+        return {blob,width:picture.width,height:picture.height};
+      } finally {
+        picture.width=picture.height=1;
+      }
+    }
     const previous=dpr, target=exportRatio(w,h,!!gpu);
     const changed=Math.abs(target-previous)>.01;
     cancelAnimationFrame(frame);

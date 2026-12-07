@@ -1,4 +1,5 @@
-import { structureLayers, radialProfile, interiorBounds } from '../data/solar-interior.js';
+import { fieldLength, rulerLength } from './observation-scale.js';
+import { structureLayers } from '../data/solar-interior.js';
 
 export function lengthLabel(meters) {
   if (!(meters > 0)) return '—';
@@ -21,204 +22,150 @@ export function lengthLabel(meters) {
   );
 }
 
-export function createRadialView(host, { onPick }) {
-  const canvas = document.createElement('canvas');
-  canvas.setAttribute('aria-label', '通过恒星中心的平面切片。点击剖面选择壳层。');
-  canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;touch-action:none';
-  host.append(canvas);
-  const ctx = canvas.getContext('2d');
-  let current = null,
-    projection = null;
-  function paint() {
-    if (!current || host.hidden || !host.clientWidth) return;
-    const { sample, radiusM, widthM, probe } = current;
-    const w = host.clientWidth,
-      h = host.clientHeight,
-      dpr = Math.min(devicePixelRatio || 1, 2);
-    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
-      canvas.width = Math.round(w * dpr);
-      canvas.height = Math.round(h * dpr);
+
+export function sectionGeometry(w,h,radiusM,widthM) {
+  const pxPerM = w/widthM, radiusPx=radiusM*pxPerM;
+  const full = radiusPx <= Math.min(w,h)*.48;
+  const leaderRail = full && radiusPx >= 34 && (w - 2*radiusPx) >= 206 && h >= 200;
+  const cx = leaderRail ? (w-166)/2 : w/2, cy = h/2;
+  return {cx,cy,pxPerM,radiusPx,leaderRail,full};
+}
+const face='"Microsoft YaHei", system-ui, sans-serif';
+const tau=Math.PI*2;
+function segment(ctx,x,y,u,v) {
+  ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(u,v);ctx.stroke();
+}
+function arc(ctx,x,y,r) {
+  ctx.beginPath();ctx.arc(x,y,r,0,tau);
+}
+function badge(ctx,x,y,n,selected) {
+  arc(ctx,x,y,9);
+  ctx.fillStyle=selected?'#fcdfab':'#17232b';
+  ctx.fill();
+  ctx.strokeStyle=selected?'#fff0cb':'#eecb93';
+  ctx.lineWidth=1.1;ctx.stroke();
+  ctx.font='600 11px '+face;ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillStyle=selected?'#2b2119':'#fff1d8';ctx.fillText(n,x,y+.2);
+}
+function drawSection(ctx,w,h,{sample,radiusM,widthM,probe},geo) {
+  const {cx,cy,pxPerM,radiusPx,leaderRail,full}=geo;
+  const layers=structureLayers[sample.stageIndex];
+  const selected=Number.isFinite(probe)?layers.findIndex(([,r])=>probe<=r):-1;
+  const bound=Math.hypot(w,h)*1.1;
+  const bg=ctx.createLinearGradient(0,0,w,h);
+  bg.addColorStop(0,'#121d25');bg.addColorStop(1,'#080f15');
+  ctx.fillStyle=bg;ctx.fillRect(0,0,w,h);
+  for(let i=layers.length-1;i>=0;i--){
+    const [,edge,color]=layers[i], r=edge*radiusPx;
+    if(r>=bound){
+      ctx.fillStyle=color;ctx.fillRect(0,0,w,h);
+      continue;
     }
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const cx = w * 0.48,
-      cy = h * 0.51,
-      pxPerM = w / widthM,
-      radiusPx = radiusM * pxPerM;
-    projection = { cx, cy, radiusPx };
-    const layers = structureLayers[sample.stageIndex];
-    ctx.fillStyle = '#080e14';
-    ctx.fillRect(0, 0, w, h);
-    const bound = Math.hypot(w, h) * 1.3;
-    // Clip large circles before rasterizing; the physical scale spans decades.
-    for (const [name, edge, color] of [...layers].reverse()) {
-      const r = edge * radiusPx;
-      ctx.fillStyle = color;
-      if (r >= bound) {
-        ctx.fillRect(0, 0, w, h);
-        continue;
-      }
-      ctx.beginPath();
-      ctx.arc(cx, cy, r, 0, 2 * Math.PI);
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(250,244,225,.52)';
-      ctx.lineWidth = 0.8;
-      ctx.stroke();
-    }
-    if (sample.progress === 0) {
-      // Encode the reference model's temperature only where the table is defined.
-      const outer = Math.min(radiusPx * interiorBounds[1], bound);
-      const inner = radiusPx * interiorBounds[0];
-      if (outer > inner) {
-        const thermal = ctx.createRadialGradient(cx, cy, inner, cx, cy, outer);
-        for (let i = 0; i <= 64; i++) {
-          const t = i / 64;
-          const r = Math.max(
-            interiorBounds[0],
-            Math.min(interiorBounds[1], (inner + t * (outer - inner)) / radiusPx),
-          );
-          const T = radialProfile(r).temperature;
-          const heat = clamp01((Math.log10(T) - 4.9) / 2.3);
-          thermal.addColorStop(
-            t,
-            'rgb(' +
-              Math.round(60 + 194 * heat) +
-              ' ' +
-              Math.round(51 + 149 * heat ** 2.7) +
-              ' ' +
-              Math.round(57 + 52 * heat ** 4) +
-              ')',
-          );
-        }
-        ctx.beginPath();
-        ctx.arc(cx, cy, outer, 0, 2 * Math.PI);
-        ctx.fillStyle = thermal;
-        ctx.fill();
-      }
-      ctx.beginPath();
-      ctx.arc(cx, cy, Math.min(inner, bound), 0, 2 * Math.PI);
-      ctx.fillStyle = '#a89483';
-      ctx.fill();
-    }
-    const shade = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(w, h) * 0.68);
-    shade.addColorStop(0, 'rgba(13,19,23,.12)');
-    shade.addColorStop(0.65, 'rgba(10,18,24,.32)');
-    shade.addColorStop(1, 'rgba(7,12,18,.79)');
-    ctx.fillStyle = shade;
-    ctx.fillRect(0, 0, w, h);
-    const meterStep = 10 ** Math.floor(Math.log10(widthM / 5));
-    const step =
-      meterStep * pxPerM * (widthM / meterStep > 22 ? 5 : widthM / meterStep > 10 ? 2 : 1);
-    ctx.strokeStyle = 'rgba(244,236,219,.105)';
-    ctx.lineWidth = 0.65;
-    ctx.beginPath();
-    for (let x = cx % step; x < w; x += step) {
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, h);
-    }
-    for (let y = cy % step; y < h; y += step) {
-      ctx.moveTo(0, y);
-      ctx.lineTo(w, y);
-    }
-    ctx.stroke();
-    ctx.fillStyle = '#121b20';
-    ctx.font = '12px "Microsoft YaHei",sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('核心中心', cx, cy - 12);
-    ctx.strokeStyle = '#24363e';
-    ctx.beginPath();
-    ctx.moveTo(cx - 6, cy);
-    ctx.lineTo(cx + 6, cy);
-    ctx.moveTo(cx, cy - 6);
-    ctx.lineTo(cx, cy + 6);
-    ctx.stroke();
-    for (const [name, edge] of layers) {
-      const x = cx + edge * radiusPx;
-      if (x < cx + 24 || x > w - 22) continue;
-      ctx.strokeStyle = '#d5cebd';
-      ctx.beginPath();
-      ctx.moveTo(x, cy);
-      ctx.lineTo(x - 7, cy + h * 0.12);
-      ctx.stroke();
-      ctx.save();
-      ctx.translate(x - 6, cy + h * 0.12 + 6);
-      ctx.rotate(-Math.PI / 2);
-      ctx.fillStyle = '#182027';
-      ctx.fillText(name, 0, -4);
-      ctx.restore();
-    }
-    if (Number.isFinite(probe) && probe * radiusPx < w * 0.45) {
-      const x = cx + probe * radiusPx;
-      ctx.strokeStyle = '#fcf1cf';
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.arc(x, cy, 5, 0, 2 * Math.PI);
-      ctx.stroke();
-    }
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#142027d9';
-    ctx.fillRect(10, 10, Math.min(w - 20, 250), 25);
-    ctx.fillStyle = '#ecf0f0';
-    ctx.fillText(
-      sample.progress === 0
-        ? 'BS05(OP)  /  当代太阳温度场'
-        : '中央剖面  /  ' + (widthM < radiusM * 0.025 ? layers[0][0] : '分层结构'),
-      18,
-      27,
-    );
-    if (sample.progress === 0) {
-      const gx = w - 114,
-        gy = h - 25;
-      const legend = ctx.createLinearGradient(gx, 0, gx + 98, 0);
-      legend.addColorStop(0, '#3c3339');
-      legend.addColorStop(0.5, '#9d493c');
-      legend.addColorStop(1, '#fec86d');
-      ctx.fillStyle = '#142027e0';
-      ctx.fillRect(gx - 5, gy - 15, 107, 32);
-      ctx.fillStyle = legend;
-      ctx.fillRect(gx, gy, 98, 3);
-      ctx.fillStyle = '#e5e2dc';
-      ctx.font = '10px Consolas,monospace';
-      ctx.fillText('8×10⁴ — 1.6×10⁷ K', gx, gy - 4);
-    }
-    const barPx = step;
-    ctx.fillStyle = '#142027d9';
-    ctx.fillRect(9, h - 43, Math.max(120, barPx + 20), 34);
-    ctx.fillStyle = '#d8e3e2';
-    ctx.fillText(lengthLabel(barPx / pxPerM), 17, h - 24);
-    ctx.strokeStyle = '#d8e3e2';
-    ctx.beginPath();
-    ctx.moveTo(17, h - 19);
-    ctx.lineTo(17, h - 15);
-    ctx.lineTo(17 + barPx, h - 15);
-    ctx.lineTo(17 + barPx, h - 19);
-    ctx.stroke();
+    if(r<.3)continue;
+    const shade=ctx.createRadialGradient(cx-r*.28,cy-r*.34,0,cx,cy,r);
+    shade.addColorStop(0,color);
+    shade.addColorStop(1,color+'af');
+    arc(ctx,cx,cy,r);
+    ctx.fillStyle=shade;ctx.fill();
+    ctx.strokeStyle=i===layers.length-1?'#ffd6a4':'#fff0ce9a';
+    ctx.lineWidth=i===layers.length-1?1.45:1;ctx.stroke();
   }
-  let tap;
-  canvas.addEventListener('pointerdown', (e) => (tap = { x: e.clientX, y: e.clientY }));
-  canvas.addEventListener('pointercancel', () => (tap = null));
-  canvas.addEventListener('pointerup', (e) => {
-    const start = tap;
-    tap = null;
-    if (!projection || !start || Math.hypot(e.clientX - start.x, e.clientY - start.y) > 6) return;
-    const box = canvas.getBoundingClientRect(),
-      r =
-        Math.hypot(e.clientX - box.left - projection.cx, e.clientY - box.top - projection.cy) /
-        projection.radiusPx;
-    if (r <= 1) onPick(r);
+  ctx.strokeStyle='#10161e32';ctx.lineWidth=1;ctx.setLineDash([4,6]);
+  segment(ctx,0,cy,w,cy);segment(ctx,cx,0,cx,h);
+  ctx.setLineDash([]);
+  if(radiusPx<3){
+    ctx.strokeStyle='#d7e5ed';
+    segment(ctx,cx-6,cy,cx+6,cy);segment(ctx,cx,cy-6,cx,cy+6);
+    ctx.font='11px '+face;ctx.fillStyle='#d8e3e8';ctx.textAlign='center';
+    ctx.fillText('天体在此尺度下不足数像素，十字仅标示位置',cx,cy+22);
+  }
+  if(selected>=0){
+    const inner=(layers[selected-1]?.[1]??0)*radiusPx;
+    const outer=layers[selected][1]*radiusPx;
+    ctx.strokeStyle='#fff4d1';ctx.lineWidth=1.65;
+    for(const edge of [inner,outer]) if(edge>1&&edge<bound){arc(ctx,cx,cy,edge);ctx.stroke();}
+    const p=probe*radiusPx, a=Math.PI/3;
+    const x=cx+Math.cos(a)*p, y=cy+Math.sin(a)*p;
+    if(x<w-5&&y<h-5){arc(ctx,x,y,4.5);ctx.fillStyle='#101d28';ctx.fill();ctx.stroke();}
+  }
+  if(full && radiusPx>25){
+    const rowStep=Math.min(39, (h-82)/layers.length);
+    const railX=w-152;
+    layers.forEach(([name,outer,color],i)=>{
+      const inner=layers[i-1]?.[1]??0;
+      const theta=leaderRail ? (i-(layers.length-1)/2)*.33 : -Math.PI/2 + (i%2===0?-1:1)*i*.63;
+      const depth=i===0 ? 0 : (inner+outer)/2;
+      const x=cx+Math.cos(theta)*depth*radiusPx,y=cy+Math.sin(theta)*depth*radiusPx;
+      if(leaderRail){
+        const ry=cy+(i-(layers.length-1)/2)*rowStep;
+        ctx.strokeStyle=i===selected?'#fff0cb':'#adc3ce9a';ctx.lineWidth=i===selected?1.55:.95;
+        ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(railX-34,ry);ctx.lineTo(railX-12,ry);ctx.stroke();
+        arc(ctx,x,y,2.6);ctx.fillStyle='#ffebca';ctx.fill();
+        badge(ctx,railX,ry,i+1,i===selected);
+        ctx.textAlign='left';ctx.textBaseline='middle';ctx.font='600 13px '+face;
+        ctx.fillStyle='#f3ebdc';ctx.fillText(name,railX+16,ry);
+      }else if(i===0 || depth*radiusPx>14){
+        badge(ctx,x,y,i+1,i===selected);
+      }
+    });
+  }
+  const tag='过中心切面';
+  ctx.textBaseline='middle';ctx.textAlign='left';ctx.font='600 11px '+face;
+  ctx.fillStyle='#0c1720e9';ctx.fillRect(10,10,94,23);
+  ctx.fillStyle='#d4e6ec';ctx.fillText(tag,18,22);
+  if(full&&leaderRail){
+    ctx.textAlign='right';ctx.fillStyle='#b6cbd5';ctx.font='11px '+face;
+    ctx.fillText('颜色区分结构 · 层界为示意',w-16,22);
+  }
+  const rulerM=rulerLength(widthM,w,Math.min(100,w*.25)), len=rulerM*pxPerM;
+  ctx.fillStyle='#0c1720ed';ctx.fillRect(10,h-40,Math.max(105,len+18),30);
+  ctx.textAlign='left';ctx.font='11px '+face;ctx.fillStyle='#deeaf0';
+  ctx.fillText(fieldLength(rulerM),18,h-31);
+  ctx.strokeStyle='#e5edf0';ctx.lineWidth=1;
+  segment(ctx,18,h-20,18+len,h-20);segment(ctx,18,h-24,18,h-18);segment(ctx,18+len,h-24,18+len,h-18);
+}
+
+export function createRadialView(host,{onPick}) {
+  const canvas=document.createElement('canvas');
+  canvas.setAttribute('role','img');
+  canvas.setAttribute('aria-label','过恒星中心的等比例切面。下方可用键盘选择各层。');
+  canvas.style.cssText='position:absolute;inset:0;width:100%;height:100%;touch-action:none';
+  host.append(canvas);
+  let current=null, projection=null, tap=null;
+  function paint(target=canvas,forced=0) {
+    const w=host.clientWidth,h=host.clientHeight;
+    if(!current||host.hidden||!w||!h)return;
+    const dpr=forced||Math.min(devicePixelRatio||1,3,Math.sqrt(5000000/(w*h)));
+    const dw=Math.round(w*dpr),dh=Math.round(h*dpr);
+    if(target.width!==dw||target.height!==dh){target.width=dw;target.height=dh;}
+    const ctx=target.getContext('2d');
+    ctx.setTransform(dw/w,0,0,dh/h,0,0);
+    const geo=sectionGeometry(w,h,current.radiusM,current.widthM);
+    if(target===canvas)projection=geo;
+    drawSection(ctx,w,h,current,geo);
+  }
+  canvas.addEventListener('pointerdown',e=>{if(e.isPrimary)tap={x:e.clientX,y:e.clientY};});
+  canvas.addEventListener('pointercancel',()=>{tap=null;});
+  canvas.addEventListener('pointerup',e=>{
+    if(!e.isPrimary)return;
+    const start=tap;tap=null;
+    if(!projection||!start||Math.hypot(e.clientX-start.x,e.clientY-start.y)>6)return;
+    const box=canvas.getBoundingClientRect(), {cx,cy,radiusPx}=projection;
+    const r=Math.hypot(e.clientX-box.left-cx,e.clientY-box.top-cy)/radiusPx;
+    if(r<=1)onPick(r);
   });
-  const observer = new ResizeObserver(paint);
+  const observer=new ResizeObserver(()=>paint());
   observer.observe(host);
   return {
-    update(options) {
-      current = options;
-      paint();
+    update(options){current=options;paint();},
+    async exportPng(){
+      const w=host.clientWidth,h=host.clientHeight;
+      if(!w||!h||!current)throw new Error('No visible radial view');
+      const target=document.createElement('canvas');
+      paint(target,Math.min(3840/Math.max(w,h),Math.sqrt(8300000/(w*h))));
+      const blob=await new Promise(resolve=>target.toBlob(resolve,'image/png'));
+      return {blob,width:target.width,height:target.height};
     },
-    destroy() {
-      observer.disconnect();
-      canvas.remove();
-    },
+    destroy(){observer.disconnect();canvas.remove();},
   };
-}
-function clamp01(value) {
-  return Math.max(0, Math.min(1, value));
 }
