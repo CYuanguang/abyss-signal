@@ -55,6 +55,8 @@ export function createSoftware(atlases,invalidate) {
     const earth=id==='earth', procedural=solar||earth;
     const request=atlasRequest(source,level,4096);
     const map=procedural?null:lookup(request.url)||(level==='high'&&lookup(source.medium))||lookup(source.low);
+    const detail=source.detail && item.focus && !item.preview ? lookup(source.detail.url) : null;
+    const bounds=source.detail?.bounds;
     if (earth && !earthRequested) {earthRequested=true;prepareEarth(invalidate);}
     const rgb=[0,0,0];
     const rings=saturn?(lookup(body.ring?.[level==='low'?'low':'high'])||lookup(body.ring?.low)):null;
@@ -96,6 +98,14 @@ export function createSoftware(atlases,invalidate) {
           const p=map?4*(Math.min(map.height-1,Math.floor(lat*map.height))*map.width+Math.floor(lon*map.width)):0;
           let shade=1;
           red=map?map.data[p]:base[0];green=map?map.data[p+1]:base[1];blue=map?map.data[p+2]:base[2];
+          if(map && detail && lon>=bounds[0] && lon<bounds[2] && lat>=bounds[1] && lat<bounds[3]) {
+            const x=Math.min(detail.width-1,Math.floor((lon-bounds[0])*detail.width/(bounds[2]-bounds[0])));
+            const y=Math.min(detail.height-1,Math.floor((lat-bounds[1])*detail.height/(bounds[3]-bounds[1])));
+            const d=4*(y*detail.width+x), weight=detail.data[d+3]/255;
+            red+=(detail.data[d]-red)*weight;
+            green+=(detail.data[d+1]-green)*weight;
+            blue+=(detail.data[d+2]-blue)*weight;
+          }
           if(procedural) {
             if(solar) sampleSunSurface(nx,ny,nz,depth,item.motionSeconds,item.r,rgb);
             else earthPixel(nx,ny,nz,L.x*nx+L.y*ny+L.z*nz,depth,item.motionSeconds*.019,rgb,item.showAtmosphere,ambient,relief?.grid,L,color?.colorPixels,1/(item.r*s));
@@ -139,7 +149,7 @@ export function createSoftware(atlases,invalidate) {
       }
     }
     tileCtx.putImageData(bitmap,0,0);ctx.drawImage(tile,x,y,w,h);
-    return relief?{...relief,colorWidth:color?.colorWidth,colorPending:color?.colorPending}:{width:map?.width||0,target:request.width,pending:pending.has(request.url)};
+    return relief?{...relief,colorWidth:color?.colorWidth,colorPending:color?.colorPending}:{width:map?.width||0,target:request.width,pending:pending.has(request.url),detailLoaded:Boolean(detail&&map)};
   }
   return {draw,dispose(){live=false;cache.clear();earthRelief.dispose();earthColor.dispose();}};
 }

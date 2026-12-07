@@ -34,10 +34,20 @@ float ringDensity(float r){
 `;
 const bodyFragment = common+`
 uniform bool saturn;
+uniform bool hasDetail;
+uniform sampler2D detailMap;
+uniform vec4 detailBounds;
 uniform float ambient; uniform float atmosphere;
 void main(){
   vec3 n=normalize(local);
   vec3 color=hasMap ? texture2D(atlas,texCoord).rgb : base;
+  if(hasDetail) {
+    vec2 uv=(vec2(texCoord.x,1.-texCoord.y)-detailBounds.xy)/(detailBounds.zw-detailBounds.xy);
+    if(min(uv.x,uv.y)>=0. && max(uv.x,uv.y)<1.) {
+      vec4 detail=texture2D(detailMap,vec2(uv.x,1.-uv.y));
+      color=mix(color,detail.rgb,detail.a);
+    }
+  }
   float incidence=dot(n,localLight);
   float limb=pow(1.-clamp(dot(normalize(norm),normalize(eye)),0.,1.),3.);
   {
@@ -147,6 +157,7 @@ export function createGpu(canvas,bodyById,invalidate) {
   const models=ids.map((id,i)=>{
     const uniforms={
       atlas:{value:blank},ringMap:{value:blank},hasMap:{value:false},hasRing:{value:false},gridOn:{value:false},
+      detailMap:{value:blank},hasDetail:{value:false},detailBounds:{value:new T.Vector4()},
       localLight:{value:new T.Vector3()},base:{value:new T.Vector3(...new T.Color(hues[i]).convertLinearToSRGB().toArray())},
       seconds:{value:0},radiusPx:{value:0},saturn:{value:id==='saturn'},ambient:{value:.23},atmosphere:{value:i===3 ? .76 : [7,8].includes(i) ? .35 : 0},
       ringInner:{value:inner},ringOuter:{value:outer}
@@ -184,7 +195,11 @@ export function createGpu(canvas,bodyById,invalidate) {
         const map=lookup(request.url,request.limit) || (level==='high' && lookup(source.medium)) || lookup(source.low);
         uniforms.atlas.value=map || blank;
         uniforms.hasMap.value=!!map;
-        info={width:map?.image.width||0,target:request.width,pending:loading.has(request.url+'@'+request.limit)};
+        const detail=source.detail && item.focus && !item.preview ? lookup(source.detail.url) : null;
+        uniforms.detailMap.value=detail || blank;
+        uniforms.hasDetail.value=Boolean(map && detail);
+        if(detail) uniforms.detailBounds.value.fromArray(source.detail.bounds);
+        info={width:map?.image.width||0,target:request.width,pending:loading.has(request.url+'@'+request.limit),detailLoaded:uniforms.hasDetail.value};
       }
       if (!earth) model.children[0].geometry=item.hd?fineSphere:sphere;
       if(id==='saturn') {

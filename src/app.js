@@ -148,6 +148,7 @@ function showSource() {
       link(t.source, '影像来源') +
       ' · ' +
       link(t.license, '使用条款') +
+      (t.detailSource ? ' · ' + link(t.detailSource, '赤道近拍来源') : '') +
       '</p>' +
       (b.ring ? '<p>' + b.ring.note + ' ' + link(b.ring.source, '环纹理来源') + '</p>' : '') +
       '<h3>物理参数</h3><p>' +
@@ -400,6 +401,7 @@ function changeMode(mode, writeHash = true) {
   $('#observation-actions').hidden = mode !== 'focus';
   $('#back-overview').hidden = mode !== 'focus';
   $('#focus-controls').hidden = mode !== 'focus';
+  $('#jupiter-equator').hidden=mode!=='focus'||state.selected!=='jupiter';
   const black=state.selected===blackHole.id;
   $('#ton-display').hidden=mode!=='focus'||!black;
   const earth=mode==='focus'&&state.selected==='earth';
@@ -784,6 +786,13 @@ function wire() {
     scene.setCamera({yaw:(lon+90)*Math.PI/180,pitch:lat*Math.PI/180,zoom:Math.max(2.8,scene.getCamera().zoom)});
     e.target.value='';
   };
+  $('#jupiter-equator').onclick=()=>{
+    sharedCamera=true;
+    state.standardLight=true;
+    $('#light-toggle').setAttribute('aria-pressed','true');
+    syncScene();
+    scene.setCamera({yaw:-2.53,pitch:-.09,zoom:4.5});
+  };
   $('#ton-observer').onchange=(e)=>{
     state.tonEarth=e.target.value==='earth';
     syncScene();
@@ -863,7 +872,7 @@ wire();
 scene=createSpace($('#scene'),{
   onSelect:selectBody,
   onViewChange:({zoom})=>{if(zoom>=MAP_TRIGGER)void enterEarthMap();},
-  onRenderInfo:({zoom,textureWidth,textureTarget,texturePending,earthCenter,blackHoleFrame,width,height})=>{
+  onRenderInfo:({zoom,textureWidth,textureTarget,texturePending,detailLoaded,earthCenter,blackHoleFrame,width,height})=>{
     if(state.mode!=='focus') return;
     const id=state.selected, layer=zoomLayer(id,zoom);
     const procedural=modeled(id);
@@ -872,7 +881,13 @@ scene=createSpace($('#scene'),{
     if(badge.textContent!==caption) badge.textContent=caption;
     const label=$('#frame-label');
     const reliefText=textureWidth?'地形 '+textureWidth.toLocaleString('zh-CN')+' 格':'三维模型';
-    const value=earthCenter?reliefText:blackHoleFrame?'光线追踪 · '+blackHoleFrame.columns+' × '+blackHoleFrame.rows:procedural?'三维模型':textureWidth?(layer.layer==='surface'?'地表 ':'贴图 ')+textureWidth.toLocaleString('zh-CN')+' px'+(texturePending?' · 加载中':''):'贴图准备中';
+    let value=earthCenter?reliefText:blackHoleFrame?'光线追踪 · '+blackHoleFrame.columns+' × '+blackHoleFrame.rows:procedural?'三维模型':textureWidth?(layer.layer==='surface'?'地表 ':'贴图 ')+textureWidth.toLocaleString('zh-CN')+' px'+(texturePending?' · 加载中':''):'贴图准备中';
+    if(id==='jupiter' && detailLoaded && zoom>=2.8) {
+      const {yaw,pitch}=scene.getCamera();
+      const lon=((.25+yaw/(2*Math.PI))%1+1)%1, lat=.5-pitch/Math.PI;
+      const [left,top,right,bottom]=bodyById.jupiter.texture.detail.bounds;
+      if(lon>=left && lon<right && lat>=top && lat<bottom) value='JunoCam 赤道近拍';
+    }
     if(label.textContent!==value) label.textContent=value;
     label.title='画布 '+width+' × '+height+' px'+(textureTarget?' · 目标贴图宽度 '+textureTarget+' px':'');
     if(earthCenter) {

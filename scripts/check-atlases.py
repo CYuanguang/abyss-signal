@@ -33,5 +33,15 @@ for key, spec in manifest.items():
         if base:
             with urlopen(urljoin(base.rstrip("/")+"/","assets/maps/"+name), timeout=15) as response:
                 assert response.status == 200 and response.read() == path.read_bytes(), name
+    if key == "jupiter":
+        detail = spec["equator"]
+        path = root / "jupiter-equator.webp"
+        with Image.open(path) as image:
+            assert image.mode == "RGBA" and image.size == tuple(detail["size"])
+            assert image.getchannel("A").getextrema() == (0,255)
+        assert hashlib.sha256(path.read_bytes()).hexdigest() == detail["sha256"]
+        if base:
+            with urlopen(urljoin(base.rstrip("/")+"/","assets/maps/"+path.name),timeout=15) as response:
+                assert response.status == 200 and response.read() == path.read_bytes()
     print(key, *spec["packaged"])
 print("PASS: all 8 image layers x 3 levels; all high-detail checksums and dimensions")

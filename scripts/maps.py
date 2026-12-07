@@ -14,12 +14,21 @@ import hashlib
 import json
 import shutil
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageFilter
 
 OUTPUT = Path(__file__).resolve().parents[1] / "assets" / "maps"
 SCOPE = "https://www.solarsystemscope.com/textures/download/"
 JUNOCAM_MAP = "PJ09_cyl-map.jpg"
 JUNOCAM_SHA256 = "50485377a2fa23a2684cb23d22b6a530f9ccb76100ffdcebacda75005e98e31c"
+JUNOCAM_CLOSEUP_ROOT = "https://junocam.pictures/gerald/uploads/20171112/"
+JUNOCAM_CLOSEUPS = {
+    84: "6fb40a425943c0c00da275b25102ece470be799b931ec1cf8a24f641ee8796c1",
+    85: "6481ab6f5834659e7986c990dfad6bc0df03962a235099b1423c7465aad84ae4",
+    88: "06463a601a943f63845d38f54c13c7d3769959b41ea827398086a4297f1511d9",
+    89: "b3692d515489a7711bcb6b1abfe754db2112863f54a866e29ff07d2f2a123690",
+}
+# Bounds in the 10 px/degree global grid. Close-up maps have 30 px/degree.
+JUNOCAM_DETAIL_BOX = (2820, 640, 3260, 1160)
 FILES = {
     "mercury": "https://upload.wikimedia.org/wikipedia/commons/0/04/Mercury_-_complete_mono_basemap_2500mpp_equirectangular.png",
     "venus": SCOPE + "4k_venus_atmosphere.jpg",
@@ -78,7 +87,77 @@ def prepare_junocam(image):
     if width + 1 != 2 * height:
         raise ValueError(f"Unexpected JunoCam PJ9 grid {width} × {height}")
     pixels = np.concatenate((pixels, pixels[:, :1]), axis=1)
-    return Image.fromarray(np.clip(pixels, 0, 255).astype(np.uint8))
+    updated = Image.fromarray(np.clip(pixels, 0, 255).astype(np.uint8))
+    luma = updated.convert("L")
+    fine = np.asarray(luma.filter(ImageFilter.GaussianBlur(1.1)), dtype=np.float32)
+    broad = np.asarray(luma.filter(ImageFilter.GaussianBlur(5)), dtype=np.float32)
+    latitude = np.abs((np.arange(height) + .5) / 10 - 90)
+    equatorial_gain = np.clip((27 - latitude) / 12, 0, 1)
+    correction = np.clip((fine - broad) * 1.15, -13, 13) * equatorial_gain[:, None]
+    pixels += correction[..., None]
+    pixels[:, -1] = pixels[:, 0]
+    return Image.fromarray(np.clip(np.rint(pixels), 0, 255).astype(np.uint8))
+
+
+def junocam_detail_sources(cache):
+    for number, expected in JUNOCAM_CLOSEUPS.items():
+        name = f"PJ09-frame-{number}.png"
+        path = cache / name
+        url = (JUNOCAM_CLOSEUP_ROOT + f"JNCE_2017297_09C000{number}_V01-raw.bmp_cyl_"
+               "30px_30.297000s_cx814.0_000000_taylorIncEm.bmp_sphC_.png")
+        if path.exists():
+            content = path.read_bytes()
+        else:
+            request = Request(url, headers={"User-Agent": "Mozilla/5.0 SolarAtlas/1.0"})
+            with urlopen(request, timeout=90) as response:
+                content = response.read()
+        if hashlib.sha256(content).hexdigest() != expected:
+            raise ValueError(f"Unexpected JunoCam PJ9 image {number} checksum")
+        if not path.exists():
+            path.write_bytes(content)
+        yield url, expected, path
+
+
+def build_junocam_detail(base, cache):
+    x0, y0, x1, y1 = JUNOCAM_DETAIL_BOX
+    size = ((x1-x0)*3, (y1-y0)*3)
+    total = np.zeros((size[1],size[0]), dtype=np.float32)
+    weights = np.zeros_like(total)
+    sources = []
+    for url, digest, path in junocam_detail_sources(cache):
+        with Image.open(path) as frame:
+            if frame.size != (5400,10800):
+                raise ValueError(f"Unexpected PJ9 projection size {frame.size}")
+            # The source places latitude along its horizontal axis.
+            tile = frame.transpose(Image.Transpose.ROTATE_90).crop(
+                tuple(coord*3 for coord in JUNOCAM_DETAIL_BOX)
+            )
+        pixels = np.asarray(tile)
+        valid = ((pixels.max(axis=2)>35) & (pixels.min(axis=2)<230)).astype(np.uint8)*255
+        reduced = Image.fromarray(valid).resize((size[0]//4,size[1]//4), Image.Resampling.BOX)
+        mask = reduced.filter(ImageFilter.MinFilter(7)).filter(ImageFilter.GaussianBlur(3))
+        weight = np.asarray(mask.resize(size, Image.Resampling.BILINEAR),dtype=np.float32)/255
+        luma = tile.convert("L")
+        fine = np.asarray(luma.filter(ImageFilter.GaussianBlur(1)), dtype=np.float32)
+        coarse = np.asarray(luma.filter(ImageFilter.GaussianBlur(18)), dtype=np.float32)
+        # Transfer the measured fine structure while retaining the atlas's color and exposure.
+        total += weight * np.clip((fine-coarse)*2.15,-48,48)
+        weights += weight
+        sources.append({"url":url,"sha256":digest})
+
+    backdrop = base.crop(JUNOCAM_DETAIL_BOX).resize(size,Image.Resampling.LANCZOS)
+    backdrop = backdrop.filter(ImageFilter.GaussianBlur(10))
+    color = np.asarray(backdrop,dtype=np.float32) + (total/np.maximum(weights,.001))[...,None]
+    y,x = np.ogrid[:size[1],:size[0]]
+    feather = np.minimum(
+        np.minimum(x,size[0]-1-x),np.minimum(y,size[1]-1-y)
+    )
+    alpha = np.clip(weights,0,1) * np.clip(feather/55,0,1)
+    rgba = np.dstack((np.clip(color,0,255),alpha*255)).round().astype(np.uint8)
+    output = OUTPUT / "jupiter-equator.webp"
+    Image.fromarray(rgba).save(output,quality=92,method=6)
+    return {"sources":sources,"gridBox":JUNOCAM_DETAIL_BOX,"size":size,
+            "sha256":hashlib.sha256(output.read_bytes()).hexdigest()}
 
 
 def globe_preview(key, surface, rings=None):
@@ -124,7 +203,7 @@ def globe_preview(key, surface, rings=None):
     Image.fromarray(result).resize((224,224), Image.Resampling.LANCZOS).save(OUTPUT / f"{key}-thumb.webp", quality=92)
 
 
-def build(inputs):
+def build(inputs, cache):
     ring_strip = None
     manifest = OUTPUT / "atlas-sources.json"
     report = {}
@@ -167,7 +246,8 @@ def build(inputs):
                     "sha256":hashlib.sha256(output.read_bytes()).hexdigest()
                 }
         if key == "jupiter":
-            report[key].update(sourceEntry=JUNOCAM_MAP, sourceSha256=JUNOCAM_SHA256)
+            report[key].update(sourceEntry=JUNOCAM_MAP, sourceSha256=JUNOCAM_SHA256,
+                               equator=build_junocam_detail(image,cache))
         preview = image.resize((1024,512),Image.Resampling.LANCZOS)
         if key != "venus-surface":
             globe_preview(key,preview,ring_strip if key=="saturn" else None)
@@ -187,7 +267,7 @@ def main():
         with ThreadPoolExecutor(3) as pool:
             sources = (("jupiter", FILES["jupiter"]),) if args.jupiter_only else FILES.items()
             inputs = dict(pool.map(lambda item: fetch_resource(item,cache),sources))
-        build(inputs)
+        build(inputs, cache)
 
 
 if __name__ == "__main__":

@@ -259,7 +259,7 @@ export function createSpace(container,{onSelect=()=>{},onViewChange=()=>{},onRen
         const e=textureInfo?.grid?sampleEarthElevation(textureInfo.grid,lon,lat):null;
         earthCenter={lon,lat,elevation:Number.isFinite(e)?e:null,level:textureInfo?.level,targetLevel:textureInfo?.targetLevel,colorWidth:textureInfo?.colorWidth,colorPending:textureInfo?.colorPending};
       }
-      onRenderInfo({zoom:focus.zoom,textureWidth:textureInfo?.width||0,textureTarget:textureInfo?.target,texturePending:!!textureInfo?.pending,earthCenter,blackHoleFrame:thisBlackHole,width:overlay.width,height:overlay.height});
+      onRenderInfo({zoom:focus.zoom,textureWidth:textureInfo?.width||0,textureTarget:textureInfo?.target,texturePending:!!textureInfo?.pending,detailLoaded:!!textureInfo?.detailLoaded,earthCenter,blackHoleFrame:thisBlackHole,width:overlay.width,height:overlay.height});
     }
   }
   function localPoint(e) {const r=host.getBoundingClientRect();return {x:e.clientX-r.left,y:e.clientY-r.top};}

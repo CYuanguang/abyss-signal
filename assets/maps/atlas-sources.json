@@ -66,10 +66,41 @@
       1800
     ],
     "nativeJpegCopied": false,
-    "bytes": 2315484,
-    "sha256": "e5d5be6da03dc73ea4ff51d0beaafc905b711850858e7f69fb24c92bcb1c515f",
+    "bytes": 2441009,
+    "sha256": "d87df731db2550c8ad4bf68d9f19532631758dfa5c7b8bbc537cd3bda7a218d6",
     "sourceEntry": "PJ09_cyl-map.jpg",
-    "sourceSha256": "50485377a2fa23a2684cb23d22b6a530f9ccb76100ffdcebacda75005e98e31c"
+    "sourceSha256": "50485377a2fa23a2684cb23d22b6a530f9ccb76100ffdcebacda75005e98e31c",
+    "equator": {
+      "sources": [
+        {
+          "url": "https://junocam.pictures/gerald/uploads/20171112/JNCE_2017297_09C00084_V01-raw.bmp_cyl_30px_30.297000s_cx814.0_000000_taylorIncEm.bmp_sphC_.png",
+          "sha256": "6fb40a425943c0c00da275b25102ece470be799b931ec1cf8a24f641ee8796c1"
+        },
+        {
+          "url": "https://junocam.pictures/gerald/uploads/20171112/JNCE_2017297_09C00085_V01-raw.bmp_cyl_30px_30.297000s_cx814.0_000000_taylorIncEm.bmp_sphC_.png",
+          "sha256": "6481ab6f5834659e7986c990dfad6bc0df03962a235099b1423c7465aad84ae4"
+        },
+        {
+          "url": "https://junocam.pictures/gerald/uploads/20171112/JNCE_2017297_09C00088_V01-raw.bmp_cyl_30px_30.297000s_cx814.0_000000_taylorIncEm.bmp_sphC_.png",
+          "sha256": "06463a601a943f63845d38f54c13c7d3769959b41ea827398086a4297f1511d9"
+        },
+        {
+          "url": "https://junocam.pictures/gerald/uploads/20171112/JNCE_2017297_09C00089_V01-raw.bmp_cyl_30px_30.297000s_cx814.0_000000_taylorIncEm.bmp_sphC_.png",
+          "sha256": "b3692d515489a7711bcb6b1abfe754db2112863f54a866e29ff07d2f2a123690"
+        }
+      ],
+      "gridBox": [
+        2820,
+        640,
+        3260,
+        1160
+      ],
+      "size": [
+        1320,
+        1560
+      ],
+      "sha256": "07c665f2b38d321a44c75fdde61cbdab210aafadc09de9d707c39c7a2100bdce"
+    }
   },
   "saturn": {
     "source": "https://www.solarsystemscope.com/textures/download/8k_saturn.jpg",
