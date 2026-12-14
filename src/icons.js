@@ -1,4 +1,9 @@
 const paths = {
+  leftPanel:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
+  rightPanel:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/>',
+  ruler:'<path d="m3 15 12-12 6 6-12 12zM6 12l3 3m0-6 2 2m1-5 3 3"/>',
+  eye:'<path d="M2 12q10-15 20 0-10 15-20 0Z"/><circle cx="12" cy="12" r="3"/>',
+  flight:'<path d="m3 11 18-8-8 18-2-8zM11 13 21 3"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/>',
   orbit:
     '<ellipse cx="12" cy="12" rx="10" ry="5" transform="rotate(-34 12 12)"/><circle cx="12" cy="12" r="2.1"/><path d="M6 5l1-1 1 1-1 1z"/>',

@@ -91,8 +91,13 @@ export function getEmission() {
         +.012*Math.cos(5*shear-.31*r+.74*Math.sin(7*a-.23*r))
         +.007*Math.sin(11*shear+.97*r)+.005*Math.cos(17*shear-.61*r)
         +.0038*Math.cos(27*shear+1.3*r)+.0025*Math.sin(43*shear-2.05*r);
-      field[offset+i]=v;
-      norm+=v**4;
+      // Sheared substructure is illustrative. Preserve the mean bolometric
+      // flux of every ring, including when higher frequencies are enabled.
+      const knot=2.4*Math.sin(3*a+11*log)+1.7*Math.cos(5*a-1.1*r);
+      const temp=v+.032*Math.cos(8*a+24*log+knot)+.021*Math.sin(21*a-4.4*r+knot)
+        +.014*Math.sin(41*a+6*r+2*knot)+.009*Math.cos(56*a-.3*r+3*knot);
+      field[offset+i]=temp;
+      norm+=temp**4;
     }
     const renormalize=(AZIMUTH_SAMPLES/norm)**.25;
     for(let i=0;i<AZIMUTH_SAMPLES;i++)field[offset+i]*=renormalize;

@@ -683,6 +683,11 @@ export function createMaterialView(container, { onZoom } = {}) {
     }
   });
   return {
+    getRotation() { return [...rotationAngles]; },
+    setRotation(yaw,pitch) {
+      rotationAngles=[yaw,pitch];
+      invalidate();
+    },
     update(next) {
       if (Number.isFinite(next.logMeters))
         model = { ...model, ...next, logMeters: clamp(next.logMeters, -15, 11.5) };

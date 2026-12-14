@@ -140,15 +140,19 @@ function renderDisk(frame, startX, startY, dx, dy, yaw, pitch, phase, grid, stan
 }
 
 export function drawBlackHole(ctx, {x=0,y=0,width,height,yaw=0,pitch=.23,shadowRadiusPx,
-  centerX=x+width/2,centerY=y+height/2,phase=0,grid=false,standardLight=false,earth=false,ev=0,hd=false,moving=false}) {
+  centerX=x+width/2,centerY=y+height/2,phase=0,grid=false,standardLight=false,earth=false,ev=0,hd=false,moving=false,disk=true}) {
   if (!(width > 0 && height > 0 && shadowRadiusPx > .08)) return;
+  if(!disk){
+    ctx.save();ctx.fillStyle='black';ctx.beginPath();ctx.arc(centerX,centerY,shadowRadiusPx,0,TAU);ctx.fill();ctx.restore();
+    return {columns:Math.round(width),rows:Math.round(height),moving,peakY:0};
+  }
   const pxPerRg = shadowRadiusPx / CRITICAL_B, extent = pxPerRg * MAX_B;
   const left = Math.max(x, Math.floor(centerX-extent)), top = Math.max(y, Math.floor(centerY-extent));
   const right = Math.min(x+width, Math.ceil(centerX+extent)), bottom = Math.min(y+height, Math.ceil(centerY+extent));
   const w = right-left, h = bottom-top;
   if (w <= 0 || h <= 0) return;
   const dpr = ctx.getTransform().a;
-  const budget = moving ? 260000 : hd ? 1650000 : 500000;
+  const budget = moving ? 96000 : hd ? 1650000 : 500000;
   const density = Math.min(dpr, Math.sqrt(budget/(w*h)));
   const columns = Math.max(1, Math.round(w*density)), rows = Math.max(1, Math.round(h*density));
   const frame = frameFor(ctx, columns, rows);
@@ -165,10 +169,14 @@ export function drawBlackHole(ctx, {x=0,y=0,width,height,yaw=0,pitch=.23,shadowR
 
 // Render the native output grid in strips, yielding between them instead of
 // resizing or blocking the live view. The exported camera is fixed at click time.
-export async function exportBlackHole(ctx,{width,height,scale,yaw,pitch,zoom,phase,grid,standardLight,earth=false,ev=0},onProgress=()=>{}) {
+export async function exportBlackHole(ctx,{width,height,scale,yaw,pitch,zoom,phase,grid,standardLight,earth=false,ev=0,disk=true},onProgress=()=>{}) {
   const canvas=ctx.canvas;
   const pxPerRg=.116*Math.min(width,height)*zoom*scale/CRITICAL_B;
   const centerX=width*scale/2, centerY=height*scale/2;
+  if(!disk){
+    ctx.fillStyle='black';ctx.beginPath();ctx.arc(centerX,centerY,pxPerRg*CRITICAL_B,0,TAU);ctx.fill();
+    onProgress(1);return;
+  }
   const extent=pxPerRg*MAX_B;
   const left=Math.max(0,Math.floor(centerX-extent)), right=Math.min(canvas.width,Math.ceil(centerX+extent));
   const top=Math.max(0,Math.floor(centerY-extent)), bottom=Math.min(canvas.height,Math.ceil(centerY+extent));

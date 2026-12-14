@@ -85,14 +85,14 @@ function formatAge(years, prefix) {
     : prefix + yearFormatter.format(years / 1e4) + ' 万年';
 }
 
-function mistState(index, progress) {
-  const [age, massSolar, logT, logR, logL, logTc, logRho, h, he, c, o, logG] = rowAt(mist, index);
+export function mistFromRow(row,modelIndex) {
+  const [age, massSolar, logT, logR, logL, logTc, logRho, h, he, c, o, logG] = row;
   return {
     branch: 'mist',
     sourceUrl: trackSources.mist.url,
     provenance: trackSources.mist.label,
     quality: sampleFlags.mist,
-    modelIndex: index + nodes.metadata.firstEEP,
+    modelIndex,
     dataAvailable: true,
     ageYears: age,
     coolingAgeYears: null,
@@ -108,7 +108,7 @@ function mistState(index, progress) {
     surfaceGravity: 10 ** logG / 100,
     crystallizedFraction: null,
     modelNote:
-      progress < stageStops[1]
+      modelIndex < 454
         ? '今日刻度采用同龄的 1 M☉ 模型，今日日面有效温度的参考值为 5,772 K。数表给出中心温度、密度与主要同位素质量分数；中心压强未列出。'
         : 'MIST 给出中心温度、密度和主要同位素质量分数。源数表未提供中心压强。亚巨星与红巨星的显示分界取半径 4 R☉。',
   };
@@ -179,7 +179,8 @@ export function sampleEvolution(input) {
   const fraction = stageIndex === 8 ? 1 : (progress - start) / (stageStops[stageIndex + 1] - start);
   let state;
   if (stageIndex < 6) {
-    state = mistState(blend(mistKnots[stageIndex], mistKnots[stageIndex + 1], fraction), progress);
+    const index=blend(mistKnots[stageIndex], mistKnots[stageIndex + 1], fraction);
+    state = mistFromRow(rowAt(mist,index),index+nodes.metadata.firstEEP);
   } else if (progress <= coolingDataEnd) {
     const segment = stageIndex - 6;
     const end = segment === 0 ? stageStops[7] : coolingDataEnd;

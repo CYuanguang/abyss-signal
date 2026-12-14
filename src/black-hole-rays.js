@@ -37,6 +37,9 @@ for (const band of bands) {
   band.push(columns, (hi - lo) / count, count / (hi - lo));
   columns += count + 3;
 }
+// Read-only coefficients for the GPU lookup. The CPU sampler uses the
+// very same bands, including one halo sample on either side.
+export const rayBands=bands.map(([lo,hi,,start,,invStep])=>({lo,hi,start,invStep}));
 let cached;
 
 export function getRayTable() {

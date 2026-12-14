@@ -164,14 +164,16 @@ function oceanColor(nX,nY,nZ,lat,lon,depth,relief,footprint,out) {
   out[2]=mix(76+15*deep+18*shelf+14*shallow+variable,235,ice);
 }
 
+import {cityGlow} from './earth-night.js';
 const reliefSample=[0,0,0], observed=[0,0,0,0];
-export function earthPixel(nx,ny,nz,incidence,viewCos,phase,out,showAtmosphere=true,ambient=.22,relief,lightVector,colorPixels,samplingScale=.004) {
+export function earthPixel(nx,ny,nz,incidence,viewCos,phase,out,showAtmosphere=true,ambient=.22,relief,lightVector,colorPixels,samplingScale=.004,night,observerSun=1) {
   const lon=Math.atan2(-nz,nx)/DEG, lat=Math.asin(Math.max(-1,Math.min(1,ny)))/DEG;
   const radial=Math.sqrt(nx*nx+nz*nz);
   const elevation=relief?sampleEarthTerrain(relief,lon,lat,radial,reliefSample)[0]:undefined;
   const footprint=samplingScale/Math.max(.16,viewCos);
   let rockLight=incidence;
-  if(onLand(lon,lat)) {
+  const land=onLand(lon,lat);
+  if(land) {
     landColor(lon,lat,nx,ny,nz,out,elevation);
     if(colorPixels) {
       sampleEarthColor(colorPixels,lon,lat,observed);
@@ -182,16 +184,23 @@ export function earthPixel(nx,ny,nz,incidence,viewCos,phase,out,showAtmosphere=t
       // East and north tangent projections in the exact globe orientation.
       const eastLight=(nz*lightVector.x-nx*lightVector.z)/radial;
       const northLight=radial*lightVector.y-ny*(nx*lightVector.x+nz*lightVector.z)/radial;
-      const factor=mix(2.3,1.55,colorPixels?.width?observed[3]/255:0)*smooth(.03,.11,radial);
+      const factor=mix(2.55,2.02,colorPixels?.width?observed[3]/255:0)*smooth(.03,.11,radial);
       const sx=factor*reliefSample[1],sy=factor*reliefSample[2];
       const local=(incidence-sx*eastLight-sy*northLight)/Math.sqrt(1+sx*sx+sy*sy);
       rockLight=mix(incidence,local,smooth(0,.16,incidence));
     }
   } else {
     oceanColor(nx,ny,nz,lat,lon,elevation,relief,footprint,out);
+    if(incidence>0) {
+      const reflection=sat(2*viewCos*incidence-observerSun);
+      const glint=48*reflection**34+82*reflection**154;
+      out[0]+=glint;out[1]+=glint;out[2]+=glint*.94;
+    }
   }
   const diffuse=Math.pow(Math.max(0,rockLight+.014),.66)*smooth(-.04,.035,rockLight);
-  const light=ambient+(1.08-ambient)*diffuse;
+  const light=ambient+(1.12-ambient)*diffuse;
+  const glow=cityGlow(night,lon,lat,incidence);
+  if(glow>0){out[0]+=glow*255/light;out[1]+=glow*178/light;out[2]+=glow*93/light;}
   const alpha=showAtmosphere?clouds(nx,ny,nz,phase,footprint):0;
   const twilight=showAtmosphere?smooth(-.035,.08,incidence)*(1-smooth(.09,.38,incidence)):0;
   const cloudDay=smooth(-.07,.085,incidence);
@@ -268,6 +277,9 @@ float oval(vec2 ll, vec2 center, vec2 size) {
 `;
 
 const earthGround = earthCommon + `
+flat in vec3 localEye;
+uniform sampler2D cityMap;
+uniform bool hasCities;
 uniform highp sampler2D elevationField;
 uniform sampler2D earthColorField;
 uniform bool hasEarthColor;
@@ -314,12 +326,12 @@ void main() {
       float north=(elevationAt(uv-s)-elevationAt(uv+s))/(40030228.8*s.y);
       vec3 tangentE=vec3(n.z/radial,0.,-n.x/radial);
       vec3 tangentN=vec3(-n.y*n.x/radial,radial,-n.y*n.z/radial);
-      vec3 surfaceNormal=normalize(n-(east*tangentE+north*tangentN)*mix(2.3,1.55,observed.a)*smoothstep(.03,.11,radial));
+      vec3 surfaceNormal=normalize(n-(east*tangentE+north*tangentN)*mix(2.55,2.02,observed.a)*smoothstep(.03,.11,radial));
       incidence=mix(incidence,dot(surfaceNormal,light),smoothstep(0.,.16,incidence));
     }
   }
   color=mix(color,vec3(217,227,232)+detail*vec3(30,23,22),ice);
-  color=mix(color,observed.rgb*(255.*.94)+5.,.94*observed.a);
+  color=mix(color,observed.rgb*(255.*.99)+3.,.97*observed.a);
 #else
   float footprint=max(length(dFdx(n)),length(dFdy(n)));
   float broad=noise3(n*5.5+vec3(4,0,0));
@@ -334,14 +346,24 @@ void main() {
   float shelf=hasRelief?smoothstep(-1750.,160.,elevation):0.;
   float shallow=hasRelief?smoothstep(-470.,70.,elevation):0.;
   float variable=(broad-.5)*9.+detail*4.;
-  vec3 water=vec3(9,42,76)+vec3(4,12,15)*deep+vec3(5,24,18)*shelf
-           +vec3(7,25,14)*shallow+variable*vec3(.23,.77,1.);
+  vec3 water=vec3(6,33,70)+vec3(5,15,26)*deep+vec3(4,29,24)*shelf
+           +vec3(7,36,19)*shallow+variable*vec3(.23,.77,1.);
+  float reflection=clamp(dot(reflect(-light,n),localEye),0.,1.);
+  float glint=(48.*pow(reflection,34.)+82.*pow(reflection,154.))*(1.+detail*.36);
+  water+=glint*vec3(1.,1.,.94)*smoothstep(0.,.18,incidence);
   color=mix(water,vec3(211,228,235),smoothstep(78.,87.,abs(ll.y)+broad*3.));
 #endif
   float diffuse=pow(max(0.,incidence+.014),.66)*smoothstep(-.04,.035,incidence);
   float sunMu=dot(n,light);
   float twilight=airVisible?smoothstep(-.035,.08,sunMu)*(1.-smoothstep(.09,.38,sunMu)):0.;
-  color=color*(ambient+(1.08-ambient)*diffuse)*(vec3(1.)+vec3(.07,-.08,-.20)*twilight)/255.;
+  color=color*(ambient+(1.12-ambient)*diffuse)*(vec3(1.)+vec3(.13,-.04,-.17)*twilight)/255.;
+  if(hasCities){
+    float city=texture(cityMap,vec2(uv.x,1.-uv.y)).r;
+    float glow=1.15*pow(max(0.,(city*255.-3.)/252.),.72)*(1.-smoothstep(-.165,.045,sunMu));
+    color+=vec3(1.,.70,.365)*glow;
+  }
+  float limb=pow(1.-clamp(dot(n,localEye),0.,1.),3.);
+  if(airVisible)color+=vec3(.075,.19,.35)*limb*smoothstep(-.2,.6,sunMu);
   if (grid) color=mix(color,vec3(.65,.90,.91),.65*surfaceGrid(angle));
   pixel=vec4(color,1.);
 }`;
@@ -354,13 +376,14 @@ void main() {
   float footprint=max(length(dFdx(p)),length(dFdy(p)));
   float warp=noise3(p*3.+vec3(9,5,8))-.5;
   float humid=noise3(p*2.4+vec3(3,11,5))-.5;
-  vec3 q=p*vec3(7.3,12.5,7.3)+vec3(warp*3.8,p.x*2.8+warp*2.4,-warp*4.1);
+  vec3 q=p*vec3(7.3,14.5,7.3)+vec3(warp*3.8,p.x*2.8+warp*2.4,-warp*4.1);
+  q+=vec3(1.4,.6,-1.7)*(noise3(p*9.+vec3(7.,0.,21.))-.5);
   float coarse=.49*noise3(q)+.29*noise3(q*2.1+vec3(7,3,4));
   float fine=(noise3(q*4.6)-.5)*(1.-smoothstep(.12,.42,footprint*46.));
   float filament=(noise3(q*vec3(9.4,7.2,9.4)+vec3(5,0,3))-.5)*
                  (1.-smoothstep(.12,.42,footprint*111.));
-  float density=coarse+.11+.16*fine+.06*filament+.12*humid;
-  float cover=.11*smoothstep(.40,.58,density)+.49*smoothstep(.49,.73,density);
+  float density=coarse+.105+.22*fine+.12*filament+.12*humid;
+  float cover=.095*smoothstep(.42,.59,density)+.64*smoothstep(.49,.71,density);
   if(cover<.0015) discard;
   float sunMu=dot(n,light), day=smoothstep(-.07,.085,sunMu);
   float twilight=smoothstep(-.035,.08,sunMu)*(1.-smoothstep(.09,.38,sunMu));
@@ -414,6 +437,7 @@ export function createEarthSurface(T,sphereGeometry,invalidate) {
   const blankColor=new T.DataTexture(new Uint8Array([0,0,0,0]),1,1);
   blankColor.needsUpdate=true;
   const uniforms={field:{value:volume},light:{value:new T.Vector3(1,0,0)},grid:{value:false},
+    cityMap:{value:blankColor},hasCities:{value:false},
     cloudPhase:{value:0},ambient:{value:.22},hasRelief:{value:false},airVisible:{value:true},
     earthColorField:{value:blankColor},hasEarthColor:{value:false},
     elevationField:{value:blankRelief},elevationTexel:{value:new T.Vector2(1,1)}};
@@ -441,7 +465,9 @@ export function createEarthSurface(T,sphereGeometry,invalidate) {
   });
   return {
     group,
-    update({light,grid=false,phase=0,ambient=.22,showAtmosphere=true,reliefLevel=null,colorLevel=null}) {
+    update({light,grid=false,phase=0,ambient=.22,showAtmosphere=true,reliefLevel=null,colorLevel=null,night}) {
+      uniforms.hasCities.value=!!night;
+      uniforms.cityMap.value=night||blankColor;
       const info=manager.update(reliefLevel);
       const gridData=info.grid, color=colorManager.update(colorLevel);
       const image=color.colorImage;

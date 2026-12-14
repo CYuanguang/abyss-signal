@@ -1,6 +1,6 @@
 # 影像来源与再利用
 
-本目录提供七颗使用纹理的行星的三个显示分辨率和一个透明缩略图。原始下载地址保存在 `scripts/maps.py`，页面中的图幅像素数以本地文件为准。
+本目录包括行星、地球夜景、天然卫星及银河底图。原有七颗行星的原始下载地址保存在 `scripts/maps.py`，页面中的图幅像素数以本地文件为准。
 
 | 文件前缀 | 原始观测或图层 | 署名与使用依据 |
 | --- | --- | --- |
@@ -24,3 +24,10 @@
 地球使用矢量地表模型与独立云层。[地理来源](../../data/earth-land.md) 太阳光球与大气采用程序化三维模型。[NASA 太阳结构](https://science.nasa.gov/sun/facts/)
 
 移动端的水星、火星和金星雷达地表使用同一底图降采样至 4096 像素宽并编码为 WebP，可运行 `python scripts/compact-atlases.py` 重新生成。木星和土星的轻量版宽度为 2048 像素，由各自的纹理生成步骤一并输出。
+
+## 夜景、天然卫星与星空
+
+- `night-2016.jpg` 来自 NASA Earth Observatory 的 [Black Marble 2016 夜间灯光](https://science.nasa.gov/earth/earth-observatory/earth-at-night/maps/)。保留 [3,600 × 1,800 灰度合成图](https://assets.science.nasa.gov/content/dam/science/esd/eo/images/imagerecords/144000/144897/BlackMarble_2016_01deg_gray.jpg)。渲染时按太阳入射角、云层和地表坐标叠加暖色灯光，亮度只用于显示，不能作为实时辐亮度数据使用。
+- `moon-lroc.jpg` 和 `moon-height.jpg` 来自 [NASA CGI Moon Kit](https://svs.gsfc.nasa.gov/4720/)，署名 NASA / GSFC / Arizona State University / Ernie Wright。使用 [LROC WAC 颜色图](https://svs.gsfc.nasa.gov/vis/a000000/a004700/a004720/lroc_color_2k.jpg) 与 [LOLA 8 位高程图](https://svs.gsfc.nasa.gov/vis/a000000/a004700/a004720/ldem_3_8bit.jpg)。WebGL 近观通过高程梯度增强月面阴影。月面朝向为展示设定。
+- 其他十颗卫星从 NASA Science 的三维模型中提取基础颜色图。原图按比例转为 WebP，高档宽 2,048 或 4,096 像素，低档宽 512 像素。各天体有不同的覆盖率与调色，缺测区可能经补绘。木星系统见 [Io](https://science.nasa.gov/resource/io-3d-model/)、[Europa](https://science.nasa.gov/resource/europa-3d-model/)、[Ganymede](https://science.nasa.gov/resource/ganymede-3d-model/)、[Callisto](https://science.nasa.gov/resource/callisto-3d-model/)。土星系统见 [Enceladus](https://science.nasa.gov/resource/enceladus-3d-model/)、[Rhea](https://science.nasa.gov/resource/rhea-3d-model/)、[Titan](https://science.nasa.gov/resource/titan-3d-model/)。天王星系统见 [Titania](https://science.nasa.gov/resource/titania-3d-model/)、[Oberon](https://science.nasa.gov/resource/oberon-3d-model/)。海王星系统见 [Triton](https://science.nasa.gov/resource/triton-3d-model/)。
+- `deep-sky.webp` 和 `stars-2020.jpg` 来自 [Deep Star Maps 2020](https://svs.gsfc.nasa.gov/4851/)，署名 NASA/Goddard Space Flight Center Scientific Visualization Studio，Ernie Wright，Gaia DR2 数据来自 ESA/Gaia/DPAC。4,096 × 2,048 的赤道坐标星图从线性 EXR 做方向校正与伽马转换后编码为 WebP。低内存模式使用 1,024 × 512 的预览图。网站在球面上另加固定随机种子的示意星点。背景方向与亮度由取景决定，不能用来核验天球坐标。

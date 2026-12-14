@@ -1,6 +1,10 @@
-import { OrthographicCamera, Vector3 } from './vendor/three.module.min.js';
-import { bodyById } from '../data/bodies.js';
-import { AU, TAU, ids, names, visualRadii, clamp, mapDistance, toWorld, bodyFrame, orbitPoints, drawSky } from './space-math.js';
+import { OrthographicCamera, Quaternion, Vector3 } from './vendor/three.module.min.js';
+import { bodyById as planets } from '../data/bodies.js';
+import { satellites, moons, stepMs, getOffsets, satelliteOffset } from '../data/satellites.js';
+import { limits } from '../data/ephemeris.js';
+import { AU, ids, names, visualRadii, clamp, mapDistance, toWorld, bodyFrame, orbitPoints } from './space-math.js';
+import { createSky } from './star-sky.js';
+import { drawRegions, orbitTrace } from './outer-system.js';
 import { createGpu } from './space-gl.js';
 import { createSoftware } from './space-cpu.js';
 import { frameRatio, exportRatio, blackHoleExportRatio } from './render-quality.js';
@@ -10,6 +14,8 @@ import { blackHole } from '../data/black-hole.js';
 import { zoomLayer } from './zoom-layer.js';
 import { sampleEarthElevation } from './earth-relief.js';
 
+const bodyById={...planets,...moons};
+const primary=ids.slice(0,9);
 const UP=new Vector3(0,1,0), ORIGIN=new Vector3(), unitView=()=>({yaw:.38,pitch:.23,zoom:1});
 const defaultOverview=()=>({yaw:-.70,pitch:.56,zoom:1});
 const length=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
@@ -40,20 +46,26 @@ function drawName(ctx,item,W,H,occupied,active) {
   if(x<0||x>W||y<0||y>H)return;
   const gap=Math.max(r,3)+5;
   const candidates=i===0?[[0,gap+7,0],[gap,0,1],[0,-gap-6,0]]:[[gap,0,1],[0,gap+6,0],[-gap,0,-1],[0,-gap-6,0]];
+  for(const d of [gap+10,gap+25,gap+42,gap+60])for(const s of [-1,1])candidates.push([s*d*.70,-d*.70,s],[s*d*.70,d*.70,s],[s*d,0,s]);
   let best;
   for(const [dx,dy,align] of candidates) {
     const l=clamp(x+dx-(align===0?width/2:align<0?width:0),2,W-width-2), cy=clamp(y+dy,10,H-10);
     const box={l:l-2,r:l+width+2,t:cy-7,b:cy+7};
-    if(!best)best={l,cy,box};
-    if(!occupied.some(a=>a.l<box.r&&a.r>box.l&&a.t<box.b&&a.b>box.t)) {best={l,cy,box};break;}
+    if(!occupied.some(a=>a.l<box.r&&a.r>box.l&&a.t<box.b&&a.b>box.t)) {best={l,cy,box,leader:Math.hypot(dx,dy)>gap+8};break;}
+  }
+  if(!best)return;
+  if(best.leader){
+    const a=clamp(x,best.l,best.l+width),b=best.cy,d=Math.hypot(a-x,b-y)||1;
+    ctx.beginPath();ctx.moveTo(x+(a-x)*(r+2)/d,y+(b-y)*(r+2)/d);ctx.lineTo(a,b);
+    ctx.lineWidth=.8;ctx.strokeStyle='#a9bfd778';ctx.stroke();
   }
   occupied.push(best.box);
   ctx.lineWidth=3;ctx.lineJoin='round';ctx.strokeStyle='rgba(5,10,16,.89)';ctx.strokeText(label,best.l,best.cy);
-  ctx.fillStyle=i===0?'#e6c48c':active?'#e8f2fa':'#bbc5ce';ctx.fillText(label,best.l,best.cy);
+  ctx.fillStyle=i===0?'#ffd18f':active?'#ffffff':'#d8e1ec';ctx.fillText(label,best.l,best.cy);
   item.labelBox=best.box;
 }
 
-export function createSpace(container,{onSelect=()=>{},onViewChange=()=>{},onRenderInfo=()=>{},preview=false}={}) {
+export function createSpace(container,{onSelect=()=>{},onViewChange=()=>{},onRenderInfo=()=>{},onOverview=()=>{},onManual=()=>{},preview=false}={}) {
   const host=document.createElement('div');
   host.style.cssText='position:absolute;inset:0;overflow:hidden;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none;';
   host.tabIndex=0;host.setAttribute('role','application');host.setAttribute('aria-label','三维星图。方向键旋转，加减键缩放，Home 重置视角。');
@@ -66,9 +78,12 @@ export function createSpace(container,{onSelect=()=>{},onViewChange=()=>{},onRen
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   let state={mode:'overview',selected:'earth',compare:['earth','mars'],scale:'observation',compareScale:'equal',linked:true,grid:false,standardLight:false,showOrbits:true,showLabels:true,positions:{},velocities:{},timeMs:Date.UTC(2026,11,2)};
   function invalidate() {if(!frame&&mounted)frame=requestAnimationFrame(render);}
+  const stars=preview?null:createSky(sky,invalidate);
+  let inertia=null, flight=null, wheelUntil=0, idleTimer, interacting=false;
+  const moving=()=>!exporting&&(pointers.size>0||!!transition||!!flight||!!inertia||performance.now()<wheelUntil||state.mode==='focus'&&state.spin);
   let motionSeconds=0, previousTick=0, animationTimer=0, exporting=false;
-  const gpu=preview?null:createGpu(glLayer,bodyById,invalidate);
-  const cpu=gpu?null:createSoftware(bodyById,invalidate);
+  let gpu=preview?null:createGpu(glLayer,bodyById,invalidate);
+  let cpu=gpu?null:createSoftware(bodyById,invalidate);
   host.dataset.backend=gpu?'webgl2':'software';
   const isHd=()=>state.mode==='focus' && state.quality==='hd';
   function resize() {
@@ -80,14 +95,14 @@ export function createSpace(container,{onSelect=()=>{},onViewChange=()=>{},onRen
   }
   function setResolution(ratio) {
     dpr=ratio;
-    drawSky(sky,w,h,dpr);
+    if(preview){sky.width=sky.height=1;}
     skyCtx=fit(paths,w,h,dpr);hud=fit(overlay,w,h,dpr);
     gpu?.resize(w,h,dpr);
   }
   function radius(i) {return bodyById[ids[i]].diameterKm*.5;}
   function cameraLight(c) {return new Vector3(-.57,.42,.73).normalize().applyQuaternion(c.quaternion);}
   function illumination(i,c,standard) {
-    const position=state.positions[ids[i]];
+    const position=state.positions[moons[ids[i]]?.parent||ids[i]];
     if(standard||!i||!position) return cameraLight(c);
     return toWorld(position).normalize().negate();
   }
@@ -95,7 +110,8 @@ export function createSpace(container,{onSelect=()=>{},onViewChange=()=>{},onRen
     const p=pixelsAt(center,c,rect);
     const detail=state.mode==='focus'?zoomLayer(ids[i],focus.zoom):null;
     return {...p,i,id:ids[i],r:radius*pixels,radius,center,frame:bodyFrame(i,state.timeMs),light:illumination(i,c,state.standardLight&&!isOverview),grid:state.grid&&!isOverview,overview:isOverview,hd:isHd(),focus:state.mode==='focus',zoom:state.mode==='focus'?focus.zoom:1,
-      motionSeconds,preview,exporting,moving:!!pointers.size||!!state.spin||!!transition,
+      motionSeconds,preview,exporting,moving:moving(),
+      night:state.night!==false&&!preview&&!isOverview&&!state.system,
       showAtmosphere:isOverview||state.mode==='compare'||state.showAtmosphere!==false,useSurface:detail?.layer==='surface',closeDetail:!!detail?.near,rect};
   }
   function emitBody(item,c,rect) {
@@ -105,12 +121,12 @@ export function createSpace(container,{onSelect=()=>{},onViewChange=()=>{},onRen
   }
   function orbitLayer(c,rect) {
     if(pathsNeedUpdate) {
-      overviewPaths=ids.map((id,i)=>i?orbitPoints(i,state.positions[id],state.velocities[id],mapDistance(i,state.scale==='true')):[]);
+      overviewPaths=primary.map((id,i)=>i?orbitPoints(i,state.positions[id],state.velocities[id],mapDistance(i,state.scale==='true')):[]);
       pathsNeedUpdate=false;
     }
     if(!state.showOrbits)return;
-    skyCtx.lineWidth=.82;
-    for(let i=1;i<ids.length;i++){
+    skyCtx.lineWidth=.94;
+    for(let i=1;i<primary.length;i++){
       const line=overviewPaths[i]; if(!line.length)continue;
       const selected=ids[i]===state.selected;
       const shade=skyCtx.createLinearGradient(w*.18,0,w*.80,h);
@@ -120,34 +136,48 @@ export function createSpace(container,{onSelect=()=>{},onViewChange=()=>{},onRen
         shade.addColorStop(0,'rgba(143,156,171,.32)');shade.addColorStop(.66,'rgba(163,176,190,.52)');shade.addColorStop(1,'rgba(139,152,166,.36)');
       }
       skyCtx.strokeStyle=shade;skyCtx.beginPath();
-      line.forEach((v,j)=>{const p=pixelsAt(v,c,rect);if(j===0)skyCtx.moveTo(p.x,p.y);else skyCtx.lineTo(p.x,p.y);});skyCtx.closePath();skyCtx.stroke();
+      const m=c.matrixWorldInverse.elements;
+      const sx=w/(c.right-c.left),sy=h/(c.top-c.bottom);
+      line.forEach((v,j)=>{
+        const x=w/2+(m[0]*v.x+m[4]*v.y+m[8]*v.z)*sx;
+        const y=h/2-(m[1]*v.x+m[5]*v.y+m[9]*v.z)*sy;
+        if(j===0) skyCtx.moveTo(x,y);else skyCtx.lineTo(x,y);
+      });skyCtx.closePath();skyCtx.stroke();
     }
   }
   function drawOverview() {
     const rect={x:0,y:0,w,h}, physical=state.scale==='true';
-    const camState={...overview,pitch:clamp(overview.pitch+(w/h<1.14?.12:0),-1.55,1.55)};
-    const pixels=Math.min(w/27.6,h/16.4)*overview.zoom;
+    const far=!physical && state.belts && overview.zoom<.55;
+    onOverview(far);
+    const camState={...overview,pitch:clamp(overview.pitch+(w/h<1.14?.32:0),-1.55,1.55)};
+    const pixels=Math.min(w/29.6,(h-74)/18.3)*overview.zoom;
     const c=viewCamera(w,h,pixels,direction(camState),UP,-.23);
+    if(state.belts)drawRegions(skyCtx,c,w,h,pixels,physical,overview.zoom,state.showLabels);
     orbitLayer(c,rect);
     const items=[];
-    for(let i=0;i<ids.length;i++) {
+    for(let i=0;i<primary.length;i++) {
       const v=state.positions[ids[i]];
       if(i&&!v)continue;
       const center=i?toWorld(v).multiplyScalar(mapDistance(i,physical)):new Vector3();
-      const size=physical?radius(i)/AU*mapDistance(1,true):visualRadii[i]*clamp(Math.pow(850/w,.46),.88,1.42);
+      const size=physical?radius(i)/AU*mapDistance(1,true):visualRadii[i]*clamp(Math.pow(950/w,.42),.96,1.62)*1.15;
       items.push(makeItem(i,c,rect,center,size,pixels,true));
     }
     items.sort((a,b)=>b.z-a.z);
     for(const item of items){if(!item.i)drawSunAtmosphere(skyCtx,item,c,0);emitBody(item,c,rect);}
     if(state.showLabels) {
       const occupied=items.map(({x,y,r})=>({l:x-Math.max(3,r),r:x+Math.max(3,r),t:y-Math.max(3,r),b:y+Math.max(3,r)}));
-      hud.font=(w<440?'10.5':'11.5')+'px "Microsoft YaHei",system-ui,sans-serif';hud.textAlign='left';hud.textBaseline='middle';
-      for(const item of [...items].sort((a,b)=>a.i-b.i)) drawName(hud,item,w,h,occupied,item.id===state.selected||item.id===hover);
+      occupied.push({l:0,t:0,r:w,b:48},{l:0,t:h-52,r:w,b:h},{l:w-54,t:h-215,r:w,b:h});
+      hud.font=(w<440?'11.5':'13')+'px "Microsoft YaHei",system-ui,sans-serif';hud.textAlign='left';hud.textBaseline='middle';
+      for(const item of [...items].sort((a,b)=>a.i-b.i)){
+        if(far && item.i>0 && item.i<5 && item.id!==hover)continue;
+        if(item.r<1){hud.fillStyle='#ccdeeb';hud.fillRect(item.x-1,item.y-1,2,2);}
+        drawName(hud,item,w,h,occupied,item.id===state.selected||item.id===hover);
+      }
     }
     const active=items.find(t=>t.id===(hover || state.selected));
     if(active && (active.r>=2 || hover)) {
-      hud.beginPath();hud.strokeStyle=active.id==='sun'?'rgba(251,198,107,.7)':'rgba(146,204,206,.82)';hud.lineWidth=.8;
-      const r=Math.max(6.0,active.r+3.8);
+      hud.beginPath();hud.strokeStyle='#ffb287';hud.lineWidth=1.25;
+      const r=Math.max(6.0,active.r+5.5);
       for(let n=0;n<4;n++){const a=n*Math.PI*.5+.18;hud.moveTo(active.x+r*Math.cos(a),active.y+r*Math.sin(a));hud.arc(active.x,active.y,r,a,a+.72);}
       hud.stroke();
     }
@@ -178,6 +208,48 @@ export function createSpace(container,{onSelect=()=>{},onViewChange=()=>{},onRen
     if(state.mode==='focus')return focus;
     return state.linked?linked:privateView(id||activeCompare||state.compare[0]);
   }
+  function drawSystem(){
+    const rect={x:0,y:0,w,h}, id=state.selected, i=ids.indexOf(id);
+    const moonsHere=satellites.filter(b=>b.parent===id);
+    const basis=id==='earth'?bodyFrame(0,state.timeMs):bodyFrame(i,state.timeMs);
+    // Keep the observer independent of the primary's fast daily rotation.
+    const normal=id==='earth'?UP:UP.clone().applyQuaternion(basis);
+    const view=direction(focus).applyQuaternion(new Quaternion().setFromUnitVectors(UP,normal));
+    const R=Math.min(w*.393,h*.336)*focus.zoom;
+    const c=viewCamera(w,h,R,view,normal,-.11);
+    const items=[makeItem(i,c,rect,ORIGIN,id==='saturn'?.12:.19,R,false)];
+    let pending=0,failed=0;
+    for(const [j,moon] of moonsHere.entries()){
+      const data=getOffsets(moon.id,invalidate);
+      if(!data){if(data===false)failed++;else pending++;continue;}
+      const span=1-.205*(moonsHere.length-1-j);
+      const path=orbitTrace(data,state.timeMs-limits.start,stepMs(moon.id),moon.axisKm);
+      skyCtx.beginPath();
+      path.forEach((v,k)=>{
+        const p=pixelsAt(v.multiplyScalar(span),c,rect);
+        if(!k)skyCtx.moveTo(p.x,p.y);else skyCtx.lineTo(p.x,p.y);
+      });
+      skyCtx.closePath();skyCtx.strokeStyle='rgba(185,209,228,.48)';skyCtx.lineWidth=.85;skyCtx.stroke();
+      const center=toWorld(satelliteOffset(data,moon.id,state.timeMs)).multiplyScalar(span/moon.axisKm);
+      const body=makeItem(ids.indexOf(moon.id),c,rect,center,Math.max(5/R,.018+.045*moon.diameterKm/5262),R,false);
+      items.push(body);
+    }
+    const occupied=items.map(({x,y,r})=>({l:x-r,r:x+r,t:y-r,b:y+r}));
+    hud.font='12px "Microsoft YaHei",sans-serif';hud.textAlign='left';hud.textBaseline='middle';
+    hits=items.sort((a,b)=>b.z-a.z);
+    for(const item of items){
+      item.focus=item.hd=item.closeDetail=item.grid=false;
+      item.overview=true;
+      emitBody(item,c,rect);
+      drawName(hud,item,w,h,occupied,item.id===hover);
+    }
+    hud.fillStyle='#bfcdda';hud.textAlign='center';
+    if(failed||pending)hud.fillText(failed?'部分卫星数据未加载':'正在加载卫星星历…',w/2,h-115);
+  }
+  function blackHoleScale(now) {
+    const t=transition?clamp((now-transition.start)/520,0,1):1;
+    return .116*focus.zoom*(1-.84*(1-t)**3);
+  }
   function drawDetails(now) {
     const compare=state.mode==='compare', selected=compare?state.compare:[state.selected],rects=viewRects();
     const bodyRadius=id=>id===blackHole.id?blackHole.diameterKm/2:radius(ids.indexOf(id));
@@ -192,19 +264,19 @@ export function createSpace(container,{onSelect=()=>{},onViewChange=()=>{},onRen
       const diamRatio=compare && state.compareScale==='physical'?bodyRadius(id)/maxRadius:1;
       if (id===blackHole.id) {
         const physical=compare && state.compareScale==='physical';
-        let shadowRadiusPx=compare ? commonPixels*diamRatio*compareZoom*(physical?shadowRatio:1) : Math.min(v.w,v.h)*.116*orbit.zoom;
+        const shadowRadiusPx=compare ? commonPixels*diamRatio*compareZoom*(physical?shadowRatio:1) : Math.min(v.w,v.h)*blackHoleScale(now);
         let centerX=v.x+v.w/2,centerY=v.y+v.h/2;
         if (!compare && transition) {
           const fade=clamp((now-transition.start)/520,0,1);
           const rest=(1-fade)**3;
           centerX+=(transition.x-centerX)*rest;
           centerY+=(transition.y-centerY)*rest;
-          shadowRadiusPx*=1-.84*rest;
           if(fade<1) invalidate(); else transition=null;
         }
-        thisBlackHole = drawBlackHole(hud,{centerX,centerY,x:v.x,y:v.y,width:v.w,height:v.h,shadowRadiusPx,yaw:orbit.yaw,pitch:orbit.pitch,
+        const params={centerX,centerY,x:v.x,y:v.y,width:v.w,height:v.h,shadowRadiusPx,yaw:orbit.yaw,pitch:orbit.pitch,
           phase:motionSeconds*.06,grid:state.grid,standardLight:state.standardLight,earth:state.tonEarth,ev:state.tonEV,
-          moving:!!(pointers.size||transition||state.spin),hd:isHd()});
+          disk:state.disk!==false,moving:moving(),hd:isHd()};
+        thisBlackHole=(!compare&&params.moving&&params.disk&&gpu?gpu.drawDisk(params):null)??drawBlackHole(hud,params);
         hits.push({id,rect:v,x:v.x+v.w/2,y:v.y+v.h/2,r:shadowRadiusPx});
         if(compare) compareLabel(v,blackHole.name);
         continue;
@@ -238,22 +310,51 @@ export function createSpace(container,{onSelect=()=>{},onViewChange=()=>{},onRen
   }
   function render(now) {
     frame=0;if(!mounted||!skyCtx||!host.clientWidth||!host.clientHeight)return;
-    const animate=state.mode==='focus' && ['sun','earth',blackHole.id].includes(state.selected) && state.spin && !preview && !document.hidden && !exporting;
-    if (animate && previousTick && !pointers.size) {
+    if(transition&&now-transition.start>=520)transition=null;
+    if(flight&&!exporting) {
+      const t=clamp((now-flight.start)/flight.duration,0,1);
+      const f=t*t*(3-2*t),v=currentView(), {from,to}=flight;
+      const delta=to.yaw-from.yaw;
+      v.yaw=from.yaw+Math.atan2(Math.sin(delta),Math.cos(delta))*f;
+      v.pitch=from.pitch+(to.pitch-from.pitch)*f;
+      v.zoom=from.zoom*(to.zoom/from.zoom)**f;
+      if(t>=1)flight=null;else invalidate();
+    }
+    if(inertia&&!exporting){
+      const dt=Math.min(60,now-inertia.time),decay=Math.exp(-dt/180);
+      inertia.time=now;
+      rotate(inertia.x*dt,inertia.y*dt);
+      inertia.x*=decay;inertia.y*=decay;
+      if(Math.hypot(inertia.x,inertia.y)<.014)inertia=null;
+    }
+    const animate=state.mode==='focus' && (state.spin||state.activity&&state.selected==='sun') && !preview && !document.hidden && !exporting;
+    if (animate && previousTick && !pointers.size&&!flight&&!inertia) {
       const dt=Math.min((now-previousTick)/1000,.25);
-      focus.yaw-=dt*.13;
+      if(state.spin)focus.yaw-=dt*.13;
       motionSeconds+=dt;
     }
     previousTick=animate?now:0;
     clearTimeout(animationTimer);
-    if(animate) animationTimer=setTimeout(invalidate,gpu?32:65);
+    if(animate) animationTimer=setTimeout(invalidate,gpu?(state.spin?24:55):83);
+    const motion=moving();
+    if(!exporting && motion!==interacting){
+      interacting=motion;
+      const target=frameRatio(w,h,devicePixelRatio||1,isHd(),!!gpu);
+      const ratio=motion?Math.min(target,Math.sqrt((gpu?960000:400000)/(w*h)),1.15):target;
+      if(Math.abs(dpr-ratio)>.08)setResolution(ratio);
+    }
+    const black=state.mode==='focus'&&state.selected===blackHole.id;
+    const camera=state.mode==='compare'?undefined:currentView();
+    stars?.paint(w,h,dpr,camera,black?blackHoleScale(now)*Math.min(w,h):0,motion,exporting);
     textureInfo=null;thisBlackHole=null;
     skyCtx.clearRect(0,0,w,h);hud.clearRect(0,0,w,h);gpu?.clear(w,h);
-    if(state.mode==='overview')drawOverview();else drawDetails(now);
+    if(state.mode==='overview')drawOverview();
+    else if(state.mode==='focus'&&state.system)drawSystem();
+    else drawDetails(now);
     gpu?.trim();
     if(state.mode==='focus') {
       let earthCenter=null;
-      if(state.selected==='earth') {
+      if(state.selected==='earth'&&!state.system) {
         const v=direction(focus);
         const lon=Math.atan2(-v.z,v.x)*180/Math.PI,lat=Math.asin(clamp(v.y,-1,1))*180/Math.PI;
         const e=textureInfo?.grid?sampleEarthElevation(textureInfo.grid,lon,lat):null;
@@ -269,6 +370,9 @@ export function createSpace(container,{onSelect=()=>{},onViewChange=()=>{},onRen
       (t.labelBox && p.x>=t.labelBox.l && p.x<=t.labelBox.r && p.y>=t.labelBox.t && p.y<=t.labelBox.b));
   }
   function zoom(factor) {
+    onManual(); flight=null;inertia=null;
+    wheelUntil=performance.now()+150;clearTimeout(idleTimer);
+    idleTimer=setTimeout(invalidate,170);
     const v=currentView();
     if(state.mode==='compare')compareZoom=clamp(compareZoom*factor,.42,12);
     else v.zoom=clamp(v.zoom*factor,state.mode==='overview' ? .34 : .42,state.mode==='overview'?24:12);
@@ -278,25 +382,45 @@ export function createSpace(container,{onSelect=()=>{},onViewChange=()=>{},onRen
     const v=currentView();v.yaw-=dx*.0075;v.pitch=clamp(v.pitch+dy*.006,-1.565,1.565);invalidate();
   }
   function reset() {
+    flight=inertia=null;
     if(state.mode==='overview')overview=defaultOverview();
-    else if(state.mode==='focus')focus=startFocus(state.selected);
+    else if(state.mode==='focus')focus=state.system?{yaw:.38,pitch:.65,zoom:1}:startFocus(state.selected);
     else {linked=unitView();compareZoom=1;perBody.clear();}
     invalidate();onViewChange({zoom:currentView().zoom});
   }
-  function pole(which) {const v=currentView();v.pitch=which==='north'?1.57079:-1.57079;invalidate();}
+  function flyTo(camera,duration=720) {
+    inertia=transition=null;
+    const v=currentView();
+    if(reduced.matches||!duration){Object.assign(v,camera);flight=null;}
+    else flight={start:performance.now(),from:{...v},to:{...v,...camera},duration};
+    invalidate();
+  }
+  function pole(which) {flyTo({pitch:which==='north'?1.57079:-1.57079});}
   const abort=new AbortController();
+  if(gpu)glLayer.addEventListener('webglcontextlost',()=>{
+    // Keep the current camera and controls alive on a memory-constrained GPU.
+    const lost=gpu;
+    gpu=null;
+    glLayer.style.display='none';
+    cpu=createSoftware(bodyById,invalidate);
+    host.dataset.backend='software';
+    interacting=false;
+    resize();
+    lost.dispose();
+  },{once:true,signal:abort.signal});
   const listen=(name,fn,opts={})=>host.addEventListener(name,fn,{...opts,signal:abort.signal});
   let gesture=null;
   listen('pointerdown',e=>{
     if((e.pointerType==='mouse'&&e.button!==0)||pointers.size>=2)return;
+    onManual();inertia=flight=transition=null;
     const p=localPoint(e);host.focus({preventScroll:true});host.setPointerCapture(e.pointerId);pointers.set(e.pointerId,p);
     if(state.mode==='compare')activeCompare=picked(p)?.id || activeCompare;
-    if(pointers.size===1)gesture={origin:p,moved:false};else if(gesture)gesture.moved=true;
+    if(pointers.size===1)gesture={origin:p,moved:false,time:e.timeStamp};else if(gesture){gesture.moved=true;gesture.pinched=true;}
     host.style.cursor='grabbing';
   });
   listen('pointermove',e=>{
     const p=localPoint(e),prev=pointers.get(e.pointerId);
-    if(!prev) {if(state.mode==='overview'){
+    if(!prev) {if(state.mode==='overview'||state.system){
       const key=picked(p)?.id||null;
       if(key!==hover){hover=key;invalidate();}host.style.cursor=key?'pointer':'grab';
     }return;}
@@ -304,13 +428,19 @@ export function createSpace(container,{onSelect=()=>{},onViewChange=()=>{},onRen
     if(pointers.size===2){
       const [,other]=[...pointers].find(([id])=>id!==e.pointerId);
       const old=length(prev,other);if(old>3)zoom(length(p,other)/old);
-    }else if(gesture?.moved) rotate(p.x-prev.x,p.y-prev.y);
+    }else if(gesture?.moved) {
+      const dx=p.x-prev.x,dy=p.y-prev.y,dt=Math.max(10,e.timeStamp-gesture.time);
+      gesture.time=e.timeStamp;gesture.x=clamp(dx/dt,-1.3,1.3);gesture.y=clamp(dy/dt,-1.3,1.3);
+      rotate(dx,dy);
+    }
     pointers.set(e.pointerId,p);
   });
   function release(e) {
     if(!pointers.has(e.pointerId))return;
     const p=localPoint(e);
-    if(e.type==='pointerup' && pointers.size===1 && gesture && !gesture.moved && length(p,gesture.origin)<=4 && state.mode==='overview') {
+    if(e.type==='pointerup'&&pointers.size===1&&gesture?.moved&&!gesture.pinched&&!reduced.matches&&e.timeStamp-gesture.time<70&&Math.hypot(gesture.x,gesture.y)>.08)
+      inertia={x:gesture.x,y:gesture.y,time:performance.now()};
+    if(e.type==='pointerup' && pointers.size===1 && gesture && !gesture.moved && length(p,gesture.origin)<=4 && (state.mode==='overview'||state.system)) {
       const hit=picked(p);if(hit)onSelect(hit.id);
     }
     pointers.delete(e.pointerId);invalidate();if(!pointers.size){gesture=null;host.style.cursor='grab';}
@@ -320,13 +450,15 @@ export function createSpace(container,{onSelect=()=>{},onViewChange=()=>{},onRen
   listen('wheel',e=>{e.preventDefault();if(state.mode==='compare')activeCompare=picked(localPoint(e))?.id || activeCompare;zoom(Math.exp(-clamp(e.deltaY*(e.deltaMode===1?16:1),-280,280)*.0016));},{passive:false});
   listen('keydown',e=>{
     if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','+','=','-','Home'].includes(e.key))e.preventDefault();else return;
+    onManual();inertia=flight=null;
     if(e.key==='Home')reset();else if(e.key==='+'||e.key==='=')zoom(1.2);else if(e.key==='-')zoom(1/1.2);
     else rotate(({ArrowLeft:-12,ArrowRight:12})[e.key]||0,({ArrowUp:12,ArrowDown:-12})[e.key]||0);
   });
   document.addEventListener('visibilitychange',()=>{previousTick=0;invalidate();},{signal:abort.signal});
   const observer=new ResizeObserver(resize);observer.observe(host);resize();
   function startFocus(id) {
-    const i=ids.indexOf(id),v=unitView(),p=state.positions[id];
+    const i=ids.indexOf(id),v=unitView(),p=state.positions[moons[id]?.parent||id];
+    if(state.system)return {yaw:.38,pitch:.65,zoom:1};
     if(!p||!i||state.standardLight)return v;
     const l=toWorld(p).normalize().negate().applyQuaternion(bodyFrame(i,state.timeMs).invert());
     v.yaw=Math.atan2(l.x,l.z)+.51;
@@ -340,12 +472,13 @@ export function createSpace(container,{onSelect=()=>{},onViewChange=()=>{},onRen
     const oldHit=hits.find(t=>t.id===target);
     state={...before,...next};
     if((before.mode==='focus' && before.quality==='hd')!==isHd()) resize();
-    if(next.positions||next.velocities||next.scale!==undefined)pathsNeedUpdate=true;
-    if(changedMode||next.selected&&next.selected!==before.selected) {
+    if(state.timeMs!==before.timeMs||state.scale!==before.scale||(!overviewPaths[1]?.length&&next.positions))pathsNeedUpdate=true;
+    if(changedMode||next.selected&&next.selected!==before.selected||state.system!==before.system) {
+      inertia=flight=null;
       hover=null;activeCompare=null;motionSeconds=0;previousTick=0;
       if(state.mode==='focus'){
         focus=startFocus(target);
-        transition=reduced.matches||preview?null:{x:oldHit?.x??w/2,y:oldHit?.y??h/2,start:performance.now()};
+        transition=reduced.matches||preview||state.system?null:{x:oldHit?.x??w/2,y:oldHit?.y??h/2,start:performance.now()};
       }else transition=null;
     }
     if(next.linked!==undefined && next.linked!==before.linked) {
@@ -363,9 +496,9 @@ export function createSpace(container,{onSelect=()=>{},onViewChange=()=>{},onRen
   }
   const getCamera=()=>({...currentView()});
   function setCamera(camera) {
-    if(state.mode!=='focus')return;
-    focus={...camera};
-    transition=null;
+    if(!['focus','overview'].includes(state.mode))return;
+    Object.assign(currentView(),camera);
+    transition=inertia=flight=null;
     invalidate();
   }
   async function snapshot(onProgress) {
@@ -374,10 +507,12 @@ export function createSpace(container,{onSelect=()=>{},onViewChange=()=>{},onRen
       const width=w,height=h;
       const portable=matchMedia('(pointer: coarse)').matches || (navigator.deviceMemory ?? 8)<4;
       const scale=blackHoleExportRatio(width,height,portable);
-      const params={...focus,width,height,scale,phase:motionSeconds*.06,grid:state.grid,standardLight:state.standardLight,earth:state.tonEarth,ev:state.tonEV};
+      const params={...focus,width,height,scale,phase:motionSeconds*.06,grid:state.grid,standardLight:state.standardLight,earth:state.tonEarth,ev:state.tonEV,disk:state.disk!==false};
       const picture=document.createElement('canvas');
       try {
-        drawSky(picture,width,height,scale);
+        const background=createSky(picture,()=>{});
+        await background.ready;
+        background.paint(width,height,scale,params,.116*Math.min(width,height)*params.zoom,false,true);
         await exportBlackHole(picture.getContext('2d'),params,onProgress);
         const blob=await new Promise(resolve=>picture.toBlob(resolve,'image/png'));
         return {blob,width:picture.width,height:picture.height};
@@ -406,8 +541,8 @@ export function createSpace(container,{onSelect=()=>{},onViewChange=()=>{},onRen
     return {blob,width:picture.width,height:picture.height};
   }
   function destroy() {
-    mounted=false;clearTimeout(animationTimer);abort.abort();observer.disconnect();cancelAnimationFrame(frame);
+    mounted=false;clearTimeout(animationTimer);clearTimeout(idleTimer);abort.abort();observer.disconnect();cancelAnimationFrame(frame);
     gpu?.dispose();cpu?.dispose();host.remove();
   }
-  return {update,zoom,reset,pole,getCamera,setCamera,snapshot,destroy};
+  return {update,zoom,reset,pole,getCamera,setCamera,flyTo,snapshot,destroy};
 }

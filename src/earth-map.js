@@ -82,7 +82,11 @@ export async function createEarthMap(shell,initial,onClose) {
   }
   function layerMessages(layer) {
     layer.on('loading',()=>{if(layer!==currentLayer)return;good=failures=0;msg.textContent='正在加载眼前区域的影像…';});
-    layer.on('tileload',()=>{if(layer!==currentLayer)return;good++;msg.textContent='';});
+    layer.on('tileload',()=>{
+      if(closed||layer!==currentLayer)return;
+      if(!good)shell.classList.remove('waiting');
+      good++;msg.textContent='';
+    });
     layer.on('tileerror',()=>{if(layer!==currentLayer)return;failures++;});
     layer.on('load',()=>{if(layer!==currentLayer)return;msg.textContent=failures&&!good?'当前区域的影像暂不可用，可移到别处或返回地球。':'';});
   }

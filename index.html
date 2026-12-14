@@ -6,12 +6,13 @@
     <meta name="theme-color" content="#0c0e10" />
     <meta
       name="description"
-      content="交互式三维太阳系。按 JPL 星历探索太阳和八大行星，比较行星尺度与物理参数，并复核轨道插值精度。"
+      content="交互式三维太阳系。按 JPL 星历探索八大行星与 11 颗卫星，观察太阳演化、地球夜景和引力透镜，比较太阳系与 TON 618 的尺度。"
     />
     <title>太阳系观测台 · Orbital Atlas</title>
     <link rel="icon" href="./assets/orbital.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="./styles.css" />
     <link rel="stylesheet" href="./src/stellar-lab.css" />
+    <link rel="stylesheet" href="./src/observatory.css" />
   </head>
   <body>
     <header class="topbar">
@@ -23,6 +24,7 @@
       <nav class="main-nav" aria-label="主导航">
         <button data-mode="overview" class="active"><i data-icon="orbit"></i>轨道总览</button>
         <button data-mode="compare"><i data-icon="compare"></i>天体比较</button>
+        <button data-mode="scale"><i data-icon="ruler"></i>宇宙尺度</button>
         <button data-mode="evolution"><i data-icon="sun"></i>太阳演化</button>
         <button data-mode="accuracy"><i data-icon="pulse"></i>精度校验</button>
       </nav>
@@ -43,6 +45,18 @@
         <div>
           <div class="kicker"><span></span><span id="eyebrow">SOLAR SYSTEM EXPLORER</span></div>
           <h1 id="page-title">太阳系观测台</h1>
+        </div>
+        <div class="mission-bar" id="mission-bar">
+          <button id="toggle-catalog" aria-label="天体目录" aria-expanded="true" aria-controls="catalog" title="显示或收起目录"><i data-icon="leftPanel"></i></button>
+          <button id="toggle-profile" aria-label="天体档案" aria-expanded="true" aria-controls="profile" title="显示或收起档案"><i data-icon="rightPanel"></i></button>
+          <button id="open-tour" aria-expanded="false" aria-controls="tour-menu"><i data-icon="flight"></i>巡航</button>
+          <button id="immersive" aria-pressed="false" title="隐藏界面 · H"><i data-icon="eye"></i>沉浸</button>
+          <div id="tour-menu" hidden>
+            <strong>选择巡航路线</strong>
+            <button data-tour="inner">内太阳系 <span>太阳 → 月球 → 火星</span></button>
+            <button data-tour="giants">环与冰卫星 <span>木星 → 土星 → 海卫一</span></button>
+            <button data-tour="deep">深空之旅 <span>地球 → 海王星 → TON 618</span></button>
+          </div>
         </div>
         <div class="epoch-control">
           <label for="epoch"
@@ -67,7 +81,7 @@
       </section>
       <div id="explorer">
         <div class="deck">
-          <aside class="catalog panel">
+          <aside id="catalog" class="catalog panel">
             <div class="panel-head">
               <h2><i data-icon="layers"></i>天体目录</h2>
               <span class="count" id="body-count">10</span>
@@ -82,10 +96,19 @@
                 aria-label="搜索天体"
               /><kbd>/</kbd>
             </div>
+            <div class="catalog-filter segments"><button data-group="primary" aria-pressed="true">主目录</button><button data-group="moons" aria-pressed="false">卫星</button></div>
             <div class="body-list" id="body-list" aria-label="选择天体"></div>
           </aside>
           <section class="viewport panel" id="viewport" aria-label="三维轨道视图">
             <div id="scene"></div>
+            <button id="show-ui" aria-label="退出沉浸模式" title="显示界面 · H" hidden><i data-icon="eye"></i></button>
+            <div id="tour-strip" hidden>
+              <span id="tour-step" aria-live="polite"></span>
+              <button id="tour-prev" aria-label="上一站"><i data-icon="skipBack"></i></button>
+              <button id="tour-pause" aria-label="暂停巡航"><i data-icon="pause"></i></button>
+              <button id="tour-next" aria-label="下一站"><i data-icon="skipNext"></i></button>
+              <button id="tour-stop" aria-label="结束巡航"><i data-icon="x"></i></button>
+            </div>
             <section id="earth-map" class="earth-map" aria-label="地球高清卫星地图" hidden>
               <div id="earth-map-tiles" tabindex="0" aria-label="卫星影像。拖动平移，加减键缩放，Escape 回到三维地球。"></div>
               <div class="earth-map-top">
@@ -121,18 +144,26 @@
               <div class="segments" id="scale-controls">
                 <button data-scale="observation" class="on">观测视图</button
                 ><button data-scale="true">真实比例</button>
+                <button id="far-view" aria-pressed="false" title="拉远到离散盘与奥尔特云">外缘</button>
               </div>
               <button id="back-overview" class="small-button" hidden>
                 <i data-icon="back"></i>返回总览
               </button>
             </div>
             <div id="focus-controls" class="focus-controls" hidden>
+              <button id="more-tools" aria-expanded="false">更多<i data-icon="chevronDown"></i></button>
               <button data-pole="north">北极</button><button data-pole="south">南极</button
               ><button id="grid-toggle" aria-pressed="false">经纬网</button
               ><button id="light-toggle" aria-pressed="false">标准光照</button>
               <button id="planet-close-up" type="button" hidden></button>
               <button id="atmosphere-toggle" aria-pressed="true">大气层</button>
               <button id="spin-toggle" aria-pressed="false" title="以演示速度自动环绕，点击暂停">自动环绕</button>
+              <button id="system-toggle" aria-pressed="false" hidden>卫星系统</button>
+              <button id="night-toggle" aria-pressed="true" hidden>夜灯</button>
+              <button id="solar-activity" aria-pressed="false" hidden>活动演示</button>
+              <button id="disk-toggle" aria-pressed="true" hidden>吸积盘</button>
+              <button id="scale-open" hidden>尺度对比</button>
+              <button id="feature-view" hidden></button>
             </div>
             <div class="scene-tools">
               <button id="zoom-in" aria-label="放大" title="放大"><i data-icon="plus"></i></button
@@ -164,6 +195,7 @@
             <div id="layers" class="layer-pop" hidden>
               <label><input id="orbits" type="checkbox" checked />瞬时密切轨道</label
               ><label><input id="labels" type="checkbox" checked />天体标注</label>
+              <label><input id="belts" type="checkbox" checked />小天体带与奥尔特云示意</label>
             </div>
             <div class="scene-message" id="scene-message" role="status">正在载入星图…</div>
           </section>
@@ -180,6 +212,7 @@
           <label class="earth-sites">定位
             <select id="earth-location">
               <option value="">选择观测地点</option>
+              <option value="huaihua">湖南怀化</option>
               <option value="tibet">青藏高原</option>
               <option value="andes">安第斯高原</option>
               <option value="greenland">格陵兰冰盖</option>
@@ -257,6 +290,7 @@
         </section>
       </div>
       <section id="compare-pane" hidden></section>
+      <section id="scale-pane" hidden aria-label="太阳系与 TON 618 尺度比较"></section>
       <section id="evolution-pane" hidden></section>
       <section id="accuracy-pane" hidden></section>
       <footer>

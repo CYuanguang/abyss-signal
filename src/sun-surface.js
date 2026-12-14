@@ -59,24 +59,29 @@ export function sampleSunSurface(x, y, z, mu, seconds, radiusPx, out) {
     grain = noise(x * 166 + t, y * 166 - warp, z * 166 + warp);
     lane = smooth(.014, .20, Math.abs(cells - .5 + (grain - .5) * .23));
   }
-  const pattern = (large - .5) * .22 + fineWeight * ((lane - .47) * .31 + (grain - .5) * .14);
-  let spot = 0;
+  const pattern=(large-.5)*.29+fineWeight*((lane-.48)*.24+(grain-.5)*.38);
+  let spot = 0,plage=0;
   for (const [a, b, c, width] of spots) {
     const d2 = 2 * (1 - x * a - y * b - z * c);
     const s2 = width * width;
+    if(d2<s2*17)plage=Math.max(plage,(1-smooth(1,17,d2/s2))*(.55+grain*.65));
     if (d2 >= s2 * 1.6) continue;
     const distance = d2 / s2 + (grain - .5) * .34;
     spot = Math.max(spot, .34 * (1 - smooth(.42, 1.5, distance)) + .49 * (1 - smooth(.09, .48, distance)));
   }
-  const limb = .50 + .50 * Math.sqrt(clamp01(mu));
-  out[0] = Math.min(255, (251 + 32 * pattern) * (.56 + .44 * limb) * (1 - spot));
-  out[1] = Math.min(255, (186 + 131 * pattern) * limb * (1 - spot));
-  out[2] = Math.min(255, (81 + 174 * pattern) * limb * limb * (1 - spot));
+  const limb=.39+.61*Math.sqrt(clamp01(mu));
+  const flare=plage*(.42+.58*Math.pow(.5+.5*Math.cos(seconds*.93+x*12),7));
+  out[0]=Math.min(255,(250+52*pattern)*(.54+.46*limb)*(1-spot)+flare*24);
+  out[1]=Math.min(255,(173+169*pattern)*limb*(1-spot)+flare*80);
+  out[2]=Math.min(255,(62+143*pattern)*limb*limb*(1-spot)+flare*115);
   return out;
 }
 
 const gpuSpots = spots.map(([x, y, z, width]) =>
   `darkSpot = max(darkSpot, solarSpot(n, vec3(${x.toFixed(9)},${y.toFixed(9)},${z.toFixed(9)}),${width.toFixed(4)}, grain));`
+).join('\n');
+const activeRegions=regions.map(([lon,lat])=>
+  `plage=max(plage,1.-smoothstep(.0008,.012,1.-dot(n,vec3(${normalAt(lon,lat).map(x=>x.toFixed(8)).join(',')}))));`
 ).join('\n');
 
 export const sunSurfaceGLSL = `
@@ -108,12 +113,19 @@ vec3 sunSurface(vec3 n, float mu, float seconds, float radiusPx) {
     grain=solarNoise(n*166.0+vec3(t,-warp,warp));
     lane=smoothstep(.014,.20,abs(cells-.5+(grain-.5)*.23));
   }
-  float pattern=(large-.5)*.22+fineWeight*((lane-.47)*.31+(grain-.5)*.14);
+  float clusters=solarNoise(n*24.+.08*seconds);
+  float fine=solarNoise(n*344.+vec3(-seconds*.08,grain*1.4,seconds*.1));
+  float pattern=(large-.5)*.29+fineWeight*((lane-.48)*.24+(grain-.5)*.38+(clusters-.5)*.19+
+    (fine-.5)*.25*smoothstep(160.,460.,radiusPx));
   float darkSpot=0.0;
   ${gpuSpots}
-  float limb=.50+.50*sqrt(clamp(mu,0.0,1.0));
-  return clamp((vec3(251.,186.,81.)+vec3(32.,131.,174.)*pattern)
-    * vec3(.56+.44*limb,limb,limb*limb)*(1.-darkSpot)/255.,0.,1.);
+  float plage=0.;
+  ${activeRegions}
+  float pulse=pow(.5+.5*cos(seconds*.93+n.x*12.),7.);
+  float flare=plage*(.17+.83*pulse)*(.55+grain*.65)*(1.-darkSpot);
+  float limb=.39+.61*sqrt(clamp(mu,0.0,1.0));
+  return clamp(((vec3(250.,173.,62.)+vec3(52.,169.,143.)*pattern)
+    * vec3(.54+.46*limb,limb,limb*limb)*(1.-darkSpot)+vec3(24.,80.,115.)*flare)/255.,0.,1.);
 }
 `;
 
@@ -126,9 +138,9 @@ const loops = [...regions, [5, 24], [127, 39], [252, -38], [270, 12],
   tilt: .36 * Math.sin(i*1.8), height: .052 + .079 * (.5 + .5*Math.sin(i*7.4)),
   span: .047 + .043 * (.5 + .5*Math.cos(i*3.4)), phase: i * 2.15
 }));
-const streamers = Array.from({length:22}, (_,i) => ({
+const streamers = Array.from({length:76}, (_,i) => ({
   root: new Vector3(...normalAt(i*137.5, 8+36*Math.sin(i*2.12))),
-  height: 1.15 + .36*(.5+.5*Math.cos(i*3.2)), width:.035+.018*(.5+.5*Math.sin(i))
+  height: 1.11 + .37*(.5+.5*Math.cos(i*3.2)), width:.012+.024*(.5+.5*Math.sin(i))
 }));
 
 export function drawSunAtmosphere(ctx, item, camera, seconds=0) {
@@ -159,8 +171,8 @@ export function drawSunAtmosphere(ctx, item, camera, seconds=0) {
     ctx.rotate(Math.atan2(dy,dx));
     ctx.scale((height-.89)*r,width*r*1.8);
     const beam=ctx.createRadialGradient(0,0,0,0,0,1);
-    beam.addColorStop(0,'rgba(255,173,95,.22)');
-    beam.addColorStop(.44,'rgba(255,194,126,.095)');
+    beam.addColorStop(0,'rgba(255,173,95,.14)');
+    beam.addColorStop(.44,'rgba(255,194,126,.06)');
     beam.addColorStop(1,'rgba(255,212,165,0)');
     ctx.fillStyle=beam;
     ctx.fillRect(-1,-1,2,2);
@@ -175,16 +187,16 @@ export function drawSunAtmosphere(ctx, item, camera, seconds=0) {
     view.copy(loop.axis).applyQuaternion(orient);
     if (Math.abs(view.z) > .62) continue;
     tangent.crossVectors(loop.axis,loop.tangent).multiplyScalar(loop.tilt).add(loop.tangent).normalize();
-    for (let strand=0;strand<3;strand++) {
-      ctx.strokeStyle=strand===0?'rgba(255,181,102,.85)':'rgba(255,100,58,.55)';
-      ctx.lineWidth=Math.max(.5,Math.min(2.3,r*(strand===0?.0041:.0024)));
+    for (let strand=0;strand<8;strand++) {
+      ctx.strokeStyle=strand===0?'rgba(255,178,86,.85)':'rgba(255,91,42,.44)';
+      ctx.lineWidth=Math.max(.45,Math.min(2.4,r*(strand===0?.006:.0024)));
       ctx.beginPath();
       for(let j=0;j<=20;j++) {
         const a=j/20*Math.PI, arch=Math.sin(a);
-        const flicker=1+.044*Math.sin(seconds*.24+loop.phase+a);
-        const spread=Math.cos(a)*loop.span*(1+.115*strand);
+        const flicker=1+.14*Math.sin(seconds*.64+loop.phase+a)+.052*Math.sin(9*a+seconds*.54+strand);
+        const spread=Math.cos(a)*loop.span*(1+.055*strand)+.007*arch*Math.sin(12*a+strand+seconds*.63);
         point.copy(loop.axis).addScaledVector(tangent,spread).normalize()
-          .multiplyScalar(.997+arch*loop.height*flicker*(1-.12*strand)).applyQuaternion(orient);
+          .multiplyScalar(.997+arch*loop.height*flicker*(1-.065*strand)).applyQuaternion(orient);
         if (j===0) ctx.moveTo(r*point.x,-r*point.y);
         else ctx.lineTo(r*point.x,-r*point.y);
       }

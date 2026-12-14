@@ -1,13 +1,14 @@
+import { satellites } from '../data/satellites.js';
 import { Matrix4, MathUtils, Quaternion, Vector3 } from './vendor/three.module.min.js';
 
 export const AU = 149597870.7;
 export const TAU = Math.PI * 2;
-export const ids = ['sun','mercury','venus','earth','mars','jupiter','saturn','uranus','neptune'];
-export const names = ['太阳','水星','金星','地球','火星','木星','土星','天王星','海王星'];
-export const hues = ['#ffb347','#b4aaa0','#ecc990','#6da7d9','#c77c5e','#d9bfa0','#dbcbab','#86c9d1','#6999df'];
+export const ids = ['sun','mercury','venus','earth','mars','jupiter','saturn','uranus','neptune',...satellites.map(b=>b.id)];
+export const names = ['太阳','水星','金星','地球','火星','木星','土星','天王星','海王星',...satellites.map(b=>b.name)];
+export const hues = ['#ffb347','#b4aaa0','#ecc990','#6da7d9','#c77c5e','#d9bfa0','#dbcbab','#86c9d1','#6999df',...satellites.map(()=> '#c2bdaf')];
 export const visualRadii = [.75,.145,.195,.245,.192,.55,.406,.282,.278];
 const displayAxes = [0,1.72,2.9,4.14,5.59,7.47,9.48,11.56,13.8];
-const semiMajor = [0,.3871,.7233,1,1.5237,5.2029,9.537,19.189,30.07];
+export const semiMajor = [0,.3871,.7233,1,1.5237,5.2029,9.537,19.189,30.07];
 const massRatio = [0,1.66e-7,2.45e-6,3.00e-6,3.23e-7,9.55e-4,2.86e-4,4.37e-5,5.15e-5];
 const solarGM = 132712440041.279419;
 export const mapDistance = (i,physical) => physical ? 13.8/30.07 : displayAxes[i]/semiMajor[i];
@@ -30,6 +31,8 @@ function equatorial(x,y,z) {
   return toWorld([x,Math.cos(ob)*y+Math.sin(ob)*z,-Math.sin(ob)*y+Math.cos(ob)*z]);
 }
 export function bodyFrame(i,ms) {
+  // Moon atlas attitudes are illustrative, not a libration ephemeris.
+  if(i>=rotation.length)return new Quaternion();
   const [alpha,delta,w0,rate] = rotation[i];
   const a=alpha*deg, d=delta*deg;
   const north=equatorial(Math.cos(a)*Math.cos(d),Math.sin(a)*Math.cos(d),Math.sin(d));
@@ -68,41 +71,4 @@ export function orbitPoints(i,position,velocity,scale) {
     points.push(dir.clone().multiplyScalar(radius/AU*scale));
   }
   return points;
-}
-
-function randomSeed(n) {
-  return () => {
-    n=(Math.imul(n,1664525)+1013904223)>>>0;
-    return n/4294967296;
-  };
-}
-
-// Synthetic star background. It is intentionally uncorrelated with an epoch's sky.
-export function drawSky(canvas,w,h,dpr) {
-  canvas.width=Math.round(w*dpr); canvas.height=Math.round(h*dpr);
-  const ctx=canvas.getContext('2d');
-  ctx.setTransform(dpr,0,0,dpr,0,0);
-  ctx.fillStyle='#060b12'; ctx.fillRect(0,0,w,h);
-  let rand=randomSeed(17534);
-  const cloud=(x,y,r,color)=>{
-    const grad=ctx.createRadialGradient(x,y,0,x,y,r);
-    grad.addColorStop(0,color); grad.addColorStop(1,'rgba(14,32,50,0)');
-    ctx.fillStyle=grad; ctx.fillRect(x-r,y-r,2*r,2*r);
-  };
-  for(let j=0;j<65;j++){
-    const t=rand(), x=t*w+(rand()-.5)*w*.42, y=h*(.84-.75*t)+(rand()-.5)*h*.48;
-    cloud(x,y,(.05+.22*rand())*Math.max(w,h),'rgba(31,49,73,'+(.012+.029*rand())+')');
-  }
-  const count=Math.round(w*h/390);
-  for(let j=0;j<count;j++) {
-    const x=rand()*w,y=rand()*h, bright=Math.pow(rand(),5);
-    const radius=.24+bright*.63, alpha=.17+bright*.60;
-    const tint=rand(), color=tint>.91?'220,201,170':tint<.25?'143,180,216':'188,202,213';
-    ctx.fillStyle='rgba('+color+','+alpha+')'; ctx.beginPath(); ctx.arc(x,y,radius,0,TAU); ctx.fill();
-    if(bright>.965) {
-      cloud(x,y,4.6,'rgba(125,160,194,.12)');
-      ctx.strokeStyle='rgba('+color+',.18)'; ctx.lineWidth=.6; ctx.beginPath();
-      ctx.moveTo(x-2.5,y);ctx.lineTo(x+2.5,y);ctx.moveTo(x,y-2.5);ctx.lineTo(x,y+2.5);ctx.stroke();
-    }
-  }
 }

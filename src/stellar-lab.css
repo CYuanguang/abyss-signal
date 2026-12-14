@@ -1,507 +1,279 @@
-.research-timeline {
-  margin: 0 0 14px;
-  padding: 14px 18px;
+/* Solar evolution. The observation field and transport share the first screen. */
+body:not([data-mode=evolution]) .evo-actions {display:none}
+body[data-mode=evolution] .page-heading {flex-wrap:nowrap;gap:6px;padding:10px 0}
+.evo-actions,.lens-bar,.lens-bar>div,.zoom-tools,.zoom-tools>div,.transport-row,.inline-options,
+.matter-select,#lens-exact,.lab-tabs,.lab-heading,.plot-top,.graph-key,.reference-links,.ion-choices {
+  display:flex;align-items:center;gap:7px
+}
+.evo-actions {margin-left:auto}
+.evo-actions button,#evolution-pane button {
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  color:var(--label);font-size:13px;min-height:34px;padding:0 10px;border-radius:6px;white-space:nowrap
+}
+.evo-actions button:hover,#evolution-pane button:hover:enabled {color:white;background:#1f2a37}
+.evo-actions button:first-child {color:var(--accent)}
+#evolution-pane {--warm:#ffaf72;--cool:#81d3ff;--border:1px solid var(--line);padding-bottom:32px}
+#evolution-pane :is(select,input:not([type=range],[type=checkbox])) {
+  color:var(--fg);background:#111a24;border:1px solid #334152;border-radius:6px;min-width:0;
+  height:34px;padding:0 8px;font-size:13px
+}
+#evolution-pane input[type=range] {accent-color:var(--tint,var(--accent));cursor:pointer;margin:0;min-width:0}
+#evolution-pane button[aria-pressed=true] {color:var(--tint,var(--accent));background:#262321}
+#evolution-pane :is(p,small) {color:var(--muted)}
+#evolution-pane small {font-size:12px}
+#evolution-pane h3 {font-size:16px;font-weight:600}
+#evo-board {
+  --tint:var(--warm);--visual-height:clamp(392px,calc(100svh - 338px),710px);
+  display:grid;grid-template-columns:minmax(0,1fr) clamp(336px,26.7vw,440px);
+  grid-template-areas:'visual info' 'transport transport';background:#0d131c;
+  border:var(--border);border-radius:11px;overflow:hidden
+}
+#evo-board[data-source=bedard] {--tint:var(--cool)}
+#evo-board[data-source=theory] {--tint:#c7cddd}
+#evo-board:not([data-source=mist]) button[aria-pressed=true] {background:#1a2937}
+#evo-visual-panel {
+  grid-area:visual;position:relative;min-width:0;background:#070c14;
+  display:grid;grid-template-rows:47px minmax(260px,1fr) 43px;min-height:var(--visual-height)
+}
+.lens-bar {justify-content:space-between;padding:0 11px;border-bottom:1px solid #1e2835;background:#0c121a}
+#evolution-pane .lens-bar button {font-weight:500;gap:7px}
+#evolution-pane .lens-bar button[aria-pressed=true] {background:#202b37;color:#f2f6fa}
+.lens-bar button[aria-pressed=true] .icon {color:var(--tint)}
+#atlas-lens {position:relative;isolation:isolate;min-width:0;touch-action:none;user-select:none;outline-offset:-2px}
+#atlas-lens>div:not(#frame-label) {position:absolute;inset:0;overflow:hidden}
+#atlas-lens canvas {display:block;width:100%;height:100%;touch-action:none}
+#star-art {cursor:grab}
+#star-art:active {cursor:grabbing}
+#atlas-lens[data-kind=section] canvas {cursor:crosshair}
+#frame-label {position:absolute;bottom:11px;left:17px;font-size:12px;color:#acbbce;text-shadow:0 1px 3px #030609;pointer-events:none}
+.zoom-tools {padding:2px 10px;background:#0a1019;border-top:1px solid #1d2634;gap:5px;color:var(--muted);font-size:12px}
+#evolution-pane .zoom-tools button {padding:0 8px;min-width:34px}
+#lens-hint {margin:0 auto 0 5px}
+#lens-range {width:clamp(72px,10vw,188px);height:28px}
+#lens-scale {font:13px var(--mono);min-width:50px;text-align:center;color:#dce6ef;white-space:nowrap}
+#evo-info {
+  grid-area:info;min-width:0;border-left:var(--border);display:flex;flex-direction:column;
+  gap:clamp(10px,1.6vh,20px);padding:clamp(17px,1.75vw,30px);background:#101721
+}
+.step,.life-title,#stellar-trend>div:not(.eplot),#orbital-data div,#evo-clock form>div,.pair-ticks {
+  display:flex;align-items:center;justify-content:space-between;gap:6px
+}
+.step {font:12px var(--mono);color:#a9b7ca}
+#evo-index {color:var(--tint);font-weight:600}
+#evo-name {font-size:clamp(25px,2.16vw,35px);letter-spacing:.015em;font-weight:600;line-height:1.25}
+#evo-power {color:#bac8d7;font-size:13px}
+.age-group {display:flex;align-items:baseline;gap:4px 10px;flex-wrap:wrap;margin-top:-5px}
+#evo-age {font:500 clamp(16px,1.32vw,21px) var(--mono);color:var(--tint)}
+#age-relative {font-size:12px;color:#adbdcf}
+#evolution-pane #evo-summary {font-size:14px;line-height:1.8;color:#c5d0dd;min-height:5.4em}
+#evo-vitals,.physics-grid,.probe-values {
+  display:grid;grid-template-columns:1fr 1fr;gap:16px 10px;margin:0;
+  border-top:var(--border);border-bottom:var(--border);padding:clamp(12px,2vh,22px) 0
+}
+#evo-vitals dt,.physics-grid dt,.probe-values span {color:#aab8ca;font-size:12px;line-height:1.5}
+#evo-vitals dd,.physics-grid dd,.probe-values strong {
+  display:block;margin:3px 0 0;color:#f1f5fb;font:500 15px/1.4 var(--mono);overflow-wrap:anywhere
+}
+#stellar-trend {margin-top:auto;font-size:13px;color:#d0dce9}
+#evo-mini {height:clamp(47px,7vh,94px)}
+#evo-info p:not(#evo-summary) {font-size:13px;line-height:1.8}
+#layer-controls,#orbit-controls,#matter-controls {border-top:var(--border);padding-top:15px}
+.inline-options,.matter-select,#layer-list,#lens-exact {flex-wrap:wrap;margin-bottom:10px}
+#evolution-pane :is(.inline-options,#layer-list,#lens-exact) button {font-size:12.5px;padding:0 8px;background-color:#1b2632}
+#evolution-pane .inline-options button[aria-pressed=true] {box-shadow:inset 0 0 0 1px currentColor}
+#layer-list {display:flex;gap:6px}
+#layer-list i {height:8px;width:8px;border-radius:50%}
+.lens-numbers {margin:14px 0 0;padding:13px 0;border-top:var(--border);display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 6px}
+.lens-numbers dt {color:var(--muted);font-size:12px}
+.lens-numbers dd {font:14px/1.4 var(--mono);margin:4px 0 0;overflow-wrap:anywhere}
+#lens-exact {margin:auto 0 0;font-size:13px;color:var(--label);flex-wrap:nowrap}
+#field-value {width:75px;flex:1}
+#field-unit {width:66px}
+#orbital-data {margin:10px 0 12px}
+#orbital-data div {padding:8px 0;border-bottom:var(--border);font-size:13px}
+#orbital-data div span:nth-child(2) {font-family:var(--mono);color:#d6dfeb}
+.matter-select label {display:flex;align-items:center;gap:3px;font-size:13px}
+.matter-select input {accent-color:var(--accent)}
+#evo-transport {grid-area:transport;border-top:var(--border);min-width:0;padding:9px 12px 12px;background:#0d131c}
+.transport-row {gap:5px;padding:0 5px}
+#evolution-pane .transport-row button {padding:0 9px}
+#evolution-pane .transport-row .icon {width:18px;height:18px}
+#evolution-pane #evo-play {background:var(--tint);color:#14161d;font-weight:600;min-width:72px}
+#evo-play .icon {fill:currentColor;stroke-width:1.2}
+#evo-prev span,#evo-next span {display:none}
+#evolution-pane #evo-speed {height:32px;padding:0 4px}
+#evo-reading {margin-left:12px;font:14px var(--mono);color:#dce5ef}
+.ruler-note {margin-left:auto;font-size:12px;color:var(--muted)}
+.timeline-track {position:relative;margin:0 calc(100% / 22);height:30px;display:flex;align-items:center}
+.timeline-track>div {position:absolute;display:flex;inset:0;align-items:center;justify-content:space-between;pointer-events:none}
+.timeline-track i {width:5px;height:5px;background:#8e9cac;border-radius:100%}
+#evolution-pane #evo-range {appearance:none;position:absolute;left:-8px;top:0;width:calc(100% + 16px);height:30px;background:transparent;touch-action:pan-y}
+#evo-range::-webkit-slider-runnable-track {border-radius:3px;height:3px;background:linear-gradient(90deg,var(--tint) var(--elapsed),#394552 var(--elapsed))}
+#evo-range::-webkit-slider-thumb {appearance:none;width:16px;height:16px;border-radius:50%;background:var(--tint);border:3px solid #fff5ec;margin-top:-6.5px;box-shadow:0 0 0 4px #ffa67025;position:relative;z-index:2}
+#evo-range::-moz-range-track {height:3px;background:linear-gradient(90deg,var(--tint) var(--elapsed),#394552 var(--elapsed))}
+#evo-range::-moz-range-thumb {width:12px;height:12px;background:var(--tint);border:2px solid #fff1e7;border-radius:50%}
+#evo-marks {position:relative;display:grid;grid-template-columns:repeat(11,minmax(0,1fr));overflow-x:auto;scrollbar-width:thin;scrollbar-color:#415065 transparent}
+#evolution-pane #evo-marks button {margin:0 2px;min-width:0;flex-direction:column;padding:4px 1px 8px;gap:1px;outline-offset:-2px}
+#evo-marks button[aria-pressed=true] {box-shadow:inset 0 0 0 1px #ffb77542}
+#evo-board:not([data-source=mist]) #evo-marks button[aria-pressed=true] {box-shadow:inset 0 0 0 1px #93cfea50}
+#evo-marks canvas {width:65px;height:43px;mask-image:radial-gradient(ellipse 50% 52%,black 75%,transparent)}
+#evo-clock {width:min(390px,94vw);background:#101721;padding:20px}
+#evo-clock form {display:grid;gap:10px}
+#evo-clock label {font-size:13px;color:#bbc8d6}
+#evo-clock-value {flex:1}
+#evo-clock p {font-size:13px;line-height:1.7}
+#evolution-pane #age-error {color:#ffb798}
+#evolution-pane #evo-clock [type=submit] {background:var(--warm);color:#101318;font-weight:600}
+body.evo-immersive {overflow:hidden}
+#evo-board.enlarged {position:fixed;inset:0;z-index:50;border-radius:0;overflow:auto;--visual-height:calc(100dvh - 162px)}
+#solar-desk {margin-top:18px;background:#0e141d;border:var(--border);border-radius:10px;overflow:hidden}
+.lab-tabs {border-bottom:var(--border);padding:0 14px;overflow-x:auto;scrollbar-width:thin;gap:clamp(5px,1.45vw,32px)}
+#evolution-pane .lab-tabs button {height:48px;border-radius:0;outline-offset:-3px;position:relative;font-size:14px}
+#evolution-pane .lab-tabs button[aria-pressed=true] {color:var(--accent);background:none}
+.lab-tabs button[aria-pressed=true]::after {position:absolute;bottom:0;left:6px;right:6px;height:2px;background:currentColor;content:''}
+#solar-desk>section:not(#lab-graphs),#solar-method {padding:18px 22px}
+.graph-grid {display:grid;grid-template-columns:1fr 1fr}
+.graph-grid article {min-width:0;padding:16px 22px}
+.graph-grid article+article {border-left:var(--border)}
+.plot-top,.lab-heading,.reference-links,.graph-key,.ion-choices {flex-wrap:wrap}
+.plot-top {min-height:35px;margin-bottom:6px}
+.plot-top output {font:13px var(--mono);margin-left:auto;color:#f1dcc8}
+#solar-desk p,#solar-desk small {font-size:13px;line-height:1.7}
+.eplot {height:230px;min-width:0}
+.eplot svg,.probe-plot svg {display:block;width:100%;height:100%;cursor:crosshair;touch-action:none;overflow:visible}
+.eplot svg text {font:11px var(--mono);fill:#aebcd0}
+.eplot svg path {fill:none;stroke-linejoin:round;stroke-linecap:round}
+.eplot .track-0 {stroke:var(--warm);stroke-width:1.65}
+.eplot .track-1 {stroke:var(--cool);stroke-width:1.65}
+.eplot .current {fill:#ffead0}
+.eplot .graticule {stroke:#293340}
+.eplot .iso,.eplot .locator {stroke:#485565;stroke-dasharray:4 4}
+.eplot .locator {stroke:#fce3c2a1}
+.graph-key {font-size:13px;padding:12px 22px;gap:10px 20px;border-top:var(--border);color:var(--label)}
+.graph-key span::before {content:'';display:inline-block;height:2px;width:18px;vertical-align:middle;background:var(--warm);margin-right:7px}
+.graph-key span:nth-child(2)::before {background:var(--cool)}
+.graph-key span:nth-child(3)::before {background:#ffe4c1;width:7px;height:7px;border-radius:50%}
+.graph-key small {margin-left:auto}
+.lab-heading {margin-bottom:12px}
+.lab-heading h3 {margin-right:auto}
+#solar-desk :is(.lab-heading,.ion-choices) button {background:#1c2734;color:#dce5f1}
+#solar-desk :is(.lab-heading,.ion-choices) button:hover {background:#2b3848}
+.pair-size {height:2px;background:#435366;margin:28px 10px 14px;position:relative}
+.pair-size div {position:absolute;top:-6px;transform:translateX(-50%);border-radius:50%;width:14px;height:14px;background:var(--warm)}
+#size-reference {box-shadow:0 0 0 1px var(--cool);background:transparent;border:3px solid #101721;outline:3px solid var(--cool);z-index:1}
+.pair-ticks {font:12px var(--mono);color:var(--label);margin-bottom:12px}
+.lab-table {overflow-x:auto;margin-top:12px}
+#solar-desk .lab-table :is(th,td) {text-align:left;padding:9px 14px;border-color:var(--line)}
+#solar-desk .lab-table thead th {background:#16202c;white-space:normal}
+#comparison-epochs tr:nth-child(even) {background:#111b26}
+#solar-desk .lab-table thead th:nth-child(2) {color:var(--cool)}
+#solar-desk .lab-table thead th:nth-child(3) {color:var(--warm)}
+.physics-grid {grid-template-columns:repeat(auto-fit,minmax(184px,1fr));margin:14px 0}
+#abundance {height:7px;display:flex;margin:14px 0;background:#26313e;border-radius:4px;overflow:hidden}
+.ion-choices {margin-bottom:10px}
+.ion-choices button::before {content:'';width:8px;height:8px;background:var(--ion);border-radius:50%}
+.ion-choices b {font:13px var(--mono)}
+#chapter-notes>div {display:grid;grid-template-columns:105px 1fr;gap:10px;border-top:var(--border);padding:12px 0}
+#chapter-notes dt {color:var(--warm)}
+#chapter-notes dd {margin:0;line-height:1.85;color:#cdd8e5;max-width:84ch}
+.reference-links {gap:8px 20px}
+#solar-desk a {color:#9fd2fe;font-size:13px;line-height:1.75}
+#solar-desk a:hover {text-decoration:underline}
+#solar-method,#lab-physics details {border-top:var(--border)}
+#lab-physics details {padding-top:14px;margin-top:12px}
+#solar-desk summary {color:#c6d0dc;cursor:pointer;font-size:14px}
+#solar-desk details[open] summary,#solar-method p {margin-bottom:10px}
+#solar-method p {max-width:110ch}
+.profile-grid {display:grid;grid-template-columns:1.3fr 1fr;gap:24px;margin:14px 0;align-items:center}
+.probe-plot {height:186px}
+.probe-range {display:flex;gap:12px;align-items:center;flex-wrap:wrap;font-size:13px}
+.probe-range input {flex:1}
+.probe-values {grid-template-columns:repeat(auto-fit,minmax(135px,1fr))}
+@media (max-height:810px) and (min-width:861px) {
+  #evo-info {gap:9px;padding:16px 20px}
+  #evolution-pane #evo-summary {min-height:5.1em;line-height:1.7}
+  #evo-vitals {gap:10px;padding:11px 0}
+  #evo-mini {height:48px}
+  .lens-numbers {gap:7px 4px;margin-top:10px;padding:8px 0}
+  .lens-numbers dd {font-size:13px;margin-top:2px}
+}
+@media (max-width:1100px) {
+  .lens-bar>div {gap:2px}
+  #evolution-pane .lens-bar button {padding:0 7px}
+  #lens-hint {visibility:hidden;width:0;overflow:hidden}
+  #evo-board {grid-template-columns:minmax(0,1fr) 327px}
+  #evo-info {padding:15px}
+  #evo-info .inline-options {gap:3px}
+  .graph-key small {margin-left:0}
+}
+@media (max-width:860px) {
+  #evo-board,#evo-board.enlarged {grid-template-areas:'visual' 'transport' 'info';grid-template-columns:100%;--visual-height:clamp(386px,54svh,579px)}
+  #evo-board.enlarged {--visual-height:calc(100dvh - 190px);display:block}
+  #evo-board.enlarged #evo-visual-panel {height:max(355px,var(--visual-height))}
+  #evo-info {border-left:0;border-top:var(--border);padding:18px;gap:11px}
+  #evo-vitals {grid-template-columns:repeat(4,1fr)}
+  #evolution-pane #evo-summary {min-height:0}
+  #evo-mini {height:76px}
+  #evo-transport {padding:8px}
+  #evo-marks {grid-template-columns:repeat(11,minmax(75px,1fr))}
+  .timeline-track {margin:0 10px}
+  .transport-row {gap:2px}
+  .ruler-note {display:none}
+  .evo-actions button {padding:0 7px}
+  .graph-grid,.profile-grid {grid-template-columns:100%}
+  .graph-grid article+article {border-left:0;border-top:var(--border)}
+  .graph-grid article {padding:15px}
+  .profile-grid {gap:12px}
+  .physics-grid,.probe-values {grid-template-columns:repeat(3,minmax(0,1fr))}
+  #solar-desk>section:not(#lab-graphs),#solar-method {padding:15px}
+}
+@media (max-width:640px) {
+  .evo-actions button {min-width:36px;min-height:36px}
+  .evo-actions button:not(:first-child) span,.lens-bar button .icon:not(#evo-expand .icon),#lens-hint {display:none}
+  .evo-actions {gap:2px}
+  #evo-board {--visual-height:clamp(345px,49svh,510px)}
+  #evo-visual-panel {grid-template-rows:43px minmax(246px,1fr) 42px}
+  .lens-bar,.lens-bar>div {gap:1px;padding:0 2px}
+  .lens-bar>div {flex:1;justify-content:space-around}
+  #evolution-pane .lens-bar button {font-size:12px;min-height:36px;padding:0 6px;gap:0}
+  #evolution-pane #evo-expand {padding:0 8px}
+  #evolution-pane .zoom-tools {gap:2px;padding:2px 5px}
+  .zoom-tools>div {flex:1;gap:0}
+  #lens-range {width:50px;flex:1}
+  #evolution-pane #frame-label {font-size:11px;left:10px;bottom:8px}
+  #evolution-pane #lens-scale {font-size:12px;min-width:38px}
+  #evolution-pane .transport-row {display:grid;grid-template-columns:auto auto auto auto 1fr;gap:4px}
+  #evo-reading {grid-column:1/-1;grid-row:1;margin:2px auto 6px;text-align:center;color:var(--tint);font-size:14px}
+  #evo-begin {justify-self:end}
+  #evo-marks {scrollbar-width:none;scroll-snap-type:x proximity}
+  #evo-marks button {scroll-snap-align:center}
+  #evolution-pane #evo-marks button {font-size:12px;margin:0 1px}
+  #evo-info {padding:16px}
+  #evo-vitals,.physics-grid,.probe-values {grid-template-columns:1fr 1fr}
+  .lab-tabs {padding:0 5px;gap:3px}
+  #evolution-pane .lab-tabs button {font-size:13px;padding:0 7px;height:43px}
+  .graph-key {padding:12px}
+  #chapter-notes>div {display:block;font-size:13px}
+  #chapter-notes dt {margin-bottom:5px}
+  .eplot {height:204px}
+  .plot-top output {font-size:12px}
+  .probe-plot {height:147px}
+  .lab-heading h3 {width:100%}
+  #solar-desk .lab-table :is(th,td) {font-size:12px;padding:8px}
+  #solar-desk .lab-table th {min-width:74px}
+}
+@media (max-width:370px) {
+  #evolution-pane .lens-bar button {font-size:11.5px;padding:0 4px}
+  #evolution-pane #evo-expand {padding:0 5px}
+  .transport-row {padding:0}
+  #evolution-pane .transport-row button {padding:0 5px}
+  #evolution-pane #evo-play {min-width:58px}
+  #evolution-pane #evo-begin {font-size:12px}
+  #evolution-pane #evo-info {padding:12px}
+  #evo-power {font-size:12px}
+  #evo-name {font-size:23px}
+  #evolution-pane #evo-vitals dd {font-size:13px}
+}
+@media (prefers-reduced-motion:reduce) {
+  .evo-actions button,#evolution-pane button {transition:none}
 }
-.research-timeline #evo-range {
-  display: block;
-  margin: 10px 0 5px;
-  background: transparent;
-}
-.research-timeline .stage-tabs button {
-  padding: 3px 6px;
-}
-.evo-layout {
-  align-items: stretch;
-}
-.evo-visual {
-  min-width: 0;
-}
-#atlas-lens {
-  position: relative;
-  flex: 1;
-  min-height: 310px;
-  isolation: isolate;
-  touch-action: none;
-}
-#atlas-lens > div {
-  position: absolute;
-  inset: 0;
-  min-height: 0;
-}
-#atlas-lens canvas {
-  touch-action: none !important;
-}
-.lens-controls {
-  padding: 12px 17px 13px;
-  border-top: 1px solid var(--line);
-  background: #12181c;
-}
-.lens-top,
-.probe-heading,
-.lens-slider,
-.lens-presets,
-.material-grid {
-  display: flex;
-  align-items: center;
-}
-.lens-top,
-.probe-heading {
-  justify-content: space-between;
-  gap: 8px;
-}
-.lens-top h3 {
-  font-size: 13px;
-  font-weight: 600;
-}
-.lens-top output {
-  font: 12px var(--mono);
-  color: #ffc2a1;
-}
-.lens-slider {
-  gap: 10px;
-  margin: 8px 0;
-}
-.lens-slider input {
-  width: 100%;
-  min-width: 0;
-  accent-color: var(--accent);
-  cursor: ew-resize;
-}
-.lens-slider button,
-.lens-presets button {
-  border: 1px solid #35414a;
-  background: #171f25;
-  color: #aebcc6;
-  border-radius: 5px;
-  font-size: 12px;
-}
-.lens-slider button {
-  width: 27px;
-  height: 25px;
-  flex: none;
-}
-.lens-slider .icon {
-  width: 13px;
-  height: 13px;
-}
-.lens-presets {
-  gap: 5px;
-  flex-wrap: wrap;
-}
-.lens-presets button {
-  padding: 4px 8px;
-}
-.lens-presets button[aria-pressed='true'] {
-  border-color: #996241;
-  color: #ffc49e;
-  background: #392a23;
-}
-#lens-caption,
-.lens-extra,
-.profile-note {
-  font-size: 12px;
-  color: #a3afb8;
-  line-height: 1.65;
-}
-#lens-caption {
-  margin-top: 8px;
-  min-height: 19px;
-}
-.lens-extra {
-  margin: 9px 0;
-  color: #b7c1c6;
-}
-#isotope-control,
-.probe-heading label {
-  font-size: 12px;
-  color: #a9b5bf;
-}
-#isotope-control {
-  display: block;
-  margin-top: 7px;
-}
-#isotope,
-.profile-probe select {
-  background: #20272c;
-  color: #e2e8e9;
-  border: 1px solid #404a52;
-  padding: 4px 6px;
-  border-radius: 4px;
-}
-.material-readout,
-.profile-probe,
-.science-method {
-  padding: 18px 20px;
-  margin-top: 14px;
-}
-.probe-heading h2 {
-  font-size: 17px;
-  font-weight: 600;
-  margin-top: 2px;
-}
-.probe-heading .mini-label {
-  font-size: 10px;
-  letter-spacing: 1px;
-}
-.probe-heading > span {
-  font-size: 12px;
-  color: #bed4d0;
-}
-.material-grid {
-  gap: 22px;
-  align-items: stretch;
-  margin: 15px 0;
-}
-.core-chem {
-  flex: 1.1;
-  border-right: 1px solid var(--line);
-  padding-right: 20px;
-  min-width: 0;
-}
-.core-chem > strong {
-  font-size: 12px;
-  color: #c6d2d8;
-  font-weight: 500;
-}
-#mix-bar {
-  display: flex;
-  overflow: hidden;
-  height: 7px;
-  border-radius: 2px;
-  background: #2c3439;
-  margin: 10px 0;
-}
-#mix-bar i {
-  display: block;
-}
-#mix-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px 12px;
-}
-#mix-legend span {
-  font-size: 11px;
-  color: #b9c5cd;
-}
-#mix-legend b {
-  font: 11px var(--mono);
-  color: #e4eaed;
-}
-#mix-legend i {
-  display: inline-block;
-  vertical-align: 2px;
-  width: 5px;
-  height: 5px;
-  margin-right: 4px;
-  border-radius: 50%;
-}
-.matter-facts {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px 16px;
-  flex: 1.25;
-}
-.matter-facts div,
-.probe-values div {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 6px;
-}
-.matter-facts span,
-.probe-values span {
-  font-size: 12px;
-  color: #a4b1b9;
-}
-.matter-facts strong,
-.probe-values strong {
-  font: 12px var(--mono);
-  color: #f1e5dc;
-  white-space: nowrap;
-}
-.profile-note {
-  display: block;
-}
-.profile-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.25fr) minmax(260px, 1fr);
-  gap: 25px;
-  align-items: center;
-  margin: 13px 0;
-}
-.probe-plot {
-  background: #0d1318;
-  border: 1px solid #2a343c;
-  border-radius: 5px;
-  padding: 5px;
-}
-.probe-plot svg {
-  width: 100%;
-  height: 118px;
-  display: block;
-  touch-action: none;
-  cursor: crosshair;
-}
-.probe-range span {
-  font-size: 12px;
-  color: #aab6be;
-}
-.probe-range {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  margin-top: 5px;
-}
-.probe-range output {
-  color: #ffd0b2;
-  font: 12px var(--mono);
-}
-.probe-range input {
-  flex: 1;
-  min-width: 0;
-  accent-color: var(--accent);
-}
-.probe-values {
-  display: grid;
-  gap: 7px;
-}
-.profile-note a,
-.science-method a {
-  color: #ffc49e;
-}
-.science-method {
-  font-size: 13px;
-  color: #abb8bf;
-  line-height: 1.75;
-}
-.science-method summary {
-  cursor: pointer;
-  color: #d8b59e;
-}
-.science-method p {
-  margin-top: 8px;
-}
-@media (min-width: 1500px) {
-  #atlas-lens {
-    min-height: 370px;
-  }
-}
-@media (max-width: 880px) {
-  #atlas-lens {
-    min-height: 280px;
-  }
-  .material-grid {
-    flex-direction: column;
-    gap: 10px;
-  }
-  .core-chem {
-    border: 0;
-    padding: 0;
-  }
-  .matter-facts {
-    gap: 6px 12px;
-  }
-  .profile-grid {
-    gap: 12px;
-  }
-}
-@media (max-width: 630px) {
-  .research-timeline {
-    margin-bottom: 8px;
-    padding: 10px;
-  }
-  .research-timeline .stage-tabs {
-    gap: 2px;
-  }
-  .research-timeline .stage-tabs button {
-    padding: 3px 6px;
-    min-height: 27px;
-  }
-  .research-timeline .evo-timeline-head span {
-    margin: 0;
-  }
-  #atlas-lens {
-    flex: none;
-    height: 285px;
-    min-height: 265px;
-  }
-  .lens-controls {
-    padding: 10px;
-  }
-  .lens-presets {
-    gap: 4px;
-  }
-  .lens-presets button {
-    font-size: 11px;
-    min-height: 30px;
-    padding: 3px 6px;
-  }
-  .material-readout,
-  .profile-probe,
-  .science-method {
-    padding: 13px;
-    margin-top: 8px;
-  }
-  .material-grid {
-    margin: 10px 0;
-  }
-  .matter-facts {
-    grid-template-columns: 1fr;
-  }
-  .profile-grid {
-    grid-template-columns: 1fr;
-  }
-  .probe-heading {
-    align-items: flex-start;
-  }
-  #lens-caption {
-    font-size: 11px;
-  }
-  .evo-info {
-    padding: 14px;
-  }
-  .evo-measures strong {
-    font: 600 15px var(--sans);
-  }
-}
-
-.solar-lab-intro {
-  display:flex; justify-content:space-between; flex-wrap:wrap; align-items:flex-end; gap:11px;
-  padding:20px 22px; margin-bottom:12px;
-  background:radial-gradient(ellipse at 87% 0,#3e2a255c,transparent 70%),#13191f;
-}
-.solar-lab-intro h2 { font-size:clamp(21px,3vw,34px); margin:4px 0 6px; color:#f1e9e0; line-height:1.13; }
-.solar-lab-intro p,.solar-lab-section>p { color:#aab8c6; font-size:12px; line-height:1.7; margin:0; }
-.solar-evidence-key,.solar-secondary-actions,.solar-lens-actions { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
-.solar-evidence-key span { font-size:11px; padding:4px 8px; border-radius:12px; background:#222a34; color:#c4d0df; }
-.solar-evidence-key span:first-child { color:#a3e2cf; background:#223c37; }
-.solar-evidence-key span:last-child { color:#e1bdf3; background:#392c43; }
-.evo-clock { border-top:1px solid var(--line); margin-top:10px; padding-top:8px; display:flex; align-items:center; flex-wrap:wrap; gap:5px 8px; }
-.evo-clock label,.evo-rate,.solar-lab-section label { font-size:11px; color:#b9c4cf; }
-.evo-clock input,.evo-clock select,.evo-rate select {
-  color:#e4ebf3; border:1px solid #405061; border-radius:5px; padding:5px 7px; background:#19222c; min-height:32px;
-}
-#evo-clock-value { width:105px; }
-#evo-clock-note,#evo-lab-status { color:#b9cbd8; font-size:11px; overflow-wrap:anywhere; }
-.evo-rate { display:flex; align-items:center; gap:4px; }
-.solar-lens-actions .small-button { white-space:nowrap; }
-.solar-lab-section,.solar-analytics-slot { margin-top:12px; padding:15px 17px; min-width:0; }
-.solar-section-head { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:9px; margin-bottom:9px; }
-.solar-section-head h2 { margin:3px 0 0; font-size:18px; }
-#evo-guide-grid,#evo-early-guide { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:7px; margin:5px 0 10px; }
-#evo-guide-grid div,#evo-early-guide div { padding:9px 10px; background:#202831; border-radius:5px; border:1px solid #2c3946; }
-#evo-guide-grid dt,#evo-early-guide dt { color:#ffc1a1; font-size:11px; margin:0 0 5px; }
-#evo-guide-grid dd,#evo-early-guide dd { margin:0; font-size:12px; line-height:1.6; color:#ced8e2; }
-.solar-lab-section .evo-sources { display:flex; gap:5px 13px; flex-wrap:wrap; overflow-wrap:anywhere; }
-.solar-table-wrap { overflow:auto; margin-top:7px; }
-.solar-compare { text-align:left; width:100%; border-collapse:collapse; font-size:12px; color:#e1eaf2; }
-.solar-compare th,.solar-compare td { padding:6px 8px; border-bottom:1px solid #2c3946; }
-.solar-compare tbody th { color:#b5c4d2; font-weight:500; }
-.solar-early-sources { margin:8px 0; }
-.solar-early-sources summary { color:#c5d4e2; font-size:12px; cursor:pointer; }
-#evo-early-range { display:block; width:100%; margin:7px 0; }
-#evo-early-state { margin:7px 0; }
-#evo-early-controls .evo-measures { margin-top:8px; }
-@media(max-width:630px){
-  .solar-lab-intro,.solar-lab-section,.solar-analytics-slot { padding:12px; }
-  #evo-guide-grid,#evo-early-guide { grid-template-columns:repeat(2,minmax(0,1fr)); }
-  .solar-lens-actions #lens-id { display:none; }
-  #evo-clock-note { flex:1 0 100%; }
-  .evo-rate span { display:none; }
-}
-@media(max-width:365px){
-  #evo-guide-grid,#evo-early-guide { grid-template-columns:1fr; }
-}
-
-.solar-intro-side { display:grid; gap:7px; }
-.solar-observed { margin:9px 0; padding:7px 9px; color:#b9e5d5; background:#263c36; border-radius:5px; font-size:11px; line-height:1.6; }
-.solar-lab-section,.solar-analytics-slot { scroll-margin-top:16px; }
-
-/* Metrology stays separate from illustrative rendering. */
-.lens-metrology { margin-top: 14px; padding: 12px; border: 1px solid #32454d; border-radius: 10px; background: #111c24; color: #c6d6db; }
-.lens-metrology-head { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; }
-.lens-metrology-head label { display:inline-flex; gap:6px; align-items:center; min-height:36px; font-size:.84rem; }
-.lens-measurements { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1px; margin:7px 0 12px; background:#304049; }
-.lens-measurements > div { padding:8px; background: #111c24; }
-.lens-measurements dt { font-size:.76rem; color:#b4c6d0; }
-.lens-measurements dd { margin:4px 0 0; color:#eef8fa; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
-.lens-exact { display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center; gap:6px; }
-.lens-exact label { grid-column:1/-1; font-size:.85rem; }
-.lens-exact input, .lens-exact select { min-width:0; padding:6px 8px; border:1px solid #4a6570; border-radius:6px; color:#edf8fa; background:#101922; font:inherit; }
-.lens-exact :is(input,select,button) { min-height:40px; }
-.lens-exact :focus-visible,.lens-metrology-head input:focus-visible { outline:2px solid #92ded2; outline-offset:2px; }
-.lens-controls .lens-method, #lens-exact-note { margin:6px 0 0; font-size:.75rem; color:#b5c6ce; }
-#lens-exact-note:empty { display:none; }
-.lens-method a { color:#9eddd9; }
-@media (max-width:520px) { .lens-exact :is(input,select,button), .lens-metrology-head label { min-height:44px; } }
-
-.cut-legend { padding:10px 14px; border-top:1px solid #34444d; background:#131d24; color:#e6eef1; }
-.cut-legend[hidden] { display:none; }
-.cut-legend-head { display:flex; align-items:baseline; gap:6px 12px; flex-wrap:wrap; margin-bottom:8px; }
-.cut-legend-head strong { font-size:.86rem; }
-.cut-legend-head > span { font-size:.73rem; color:#adbfcb; }
-#cut-buttons { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,138px),1fr)); gap:6px; }
-#cut-buttons > button { text-align:left; display:grid; grid-template-columns:24px 1fr; column-gap:6px; align-content:center; align-items:center; padding:6px 8px; min-height:45px; border:1px solid #40525e; border-radius:6px; color:#e9f2f7; background:#1a262e; font:inherit; font-size:.79rem; }
-#cut-buttons > button[aria-pressed=true] { border-color:#f1d5a3; background:#2c3337; }
-#cut-buttons > button:focus-visible { outline:2px solid #9ce0e2; outline-offset:2px; }
-#cut-buttons > button small { grid-column:2; color:#bfced6; }
-.cut-key { display:grid; grid-row:span 2; place-items:center; width:21px; height:21px; border-radius:50%; background:var(--cut-color); color:#111521; font-weight:700; }
-#cut-reading { margin:8px 0 0; color:#f2dbb2; line-height:1.55; font-size:.79rem; }
-@media (max-width:520px) { .cut-legend { padding-inline:10px; } }
-
-.solar-story .solar-section-head { margin-bottom: 12px; }
-.solar-story .solar-section-head p { margin:5px 0 0; color:#b8c7cf; }
-.solar-moment-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:7px; }
-.solar-moment { min-width:0; position:relative; display:grid; grid-template-rows:70px auto 1fr auto; gap:3px; text-align:left; padding:8px; background:linear-gradient(155deg,#1a2933,#111b23); color:#eef2f4; border:1px solid #374953; border-radius:8px; font:inherit; }
-.solar-moment:hover { border-color:#86a5b6; }
-.solar-moment[aria-pressed=true] { border-color:#ffca93; box-shadow:inset 0 -2px #ffca93; background:linear-gradient(155deg,#302831,#17222b); }
-.solar-moment:focus-visible,.story-references summary:focus-visible { outline:2px solid #96e1dc; outline-offset:2px; }
-.moment-step { position:absolute; top:8px; left:8px; color:#a9bec7; font-size:.68rem; font-variant-numeric:tabular-nums; }
-.moment-icon { width:100%; height:66px; display:block; }
-.solar-moment strong { font-size:.91rem; line-height:1.25; }
-.solar-moment small { font-size:.74rem; color:#c3cfd5; line-height:1.4; }
-.moment-data { font-size:.66rem; color:#ffce9c; align-self:end; }
-.solar-story-note { margin:10px 0; color:#b8c7cf; font-size:.78rem; }
-.story-scale { border-top:1px solid #374650; padding:10px 0 4px; }
-.story-scale-header { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
-.story-scale-header h3 { font-size:.91rem; margin:0 0 3px; }
-.story-scale-header output { display:block; font-size:.79rem; color:#ffd3a0; }
-.story-numberline { margin:14px 12px 6px; position:relative; height:5px; border-radius:5px; background:repeating-linear-gradient(to right,#89a0ac 0 1px,transparent 1px 20%),linear-gradient(90deg,#324d67,#966a4d); }
-.story-numberline i { position:absolute; top:50%; transform:translate(-50%,-50%); display:block; }
-.story-numberline .story-model-position { width:11px;height:11px;border-radius:50%; background:#ffd3a0; border:1px solid #382018; }
-.story-numberline .story-model-position[hidden] { display:none; }
-.story-numberline .story-sun-position { left:40%; width:2px;height:14px;background:#f0f4f9; }
-.story-ticks { margin:0 12px; display:flex; justify-content:space-between; font-size:.68rem; color:#c7d6df; }
-.story-ticks span { width:0; display:flex; justify-content:center; white-space:nowrap; }
-.story-ticks span:first-child { justify-content:flex-start; }
-.story-ticks span:last-child { justify-content:flex-end; }
-.story-references { margin-top:9px; color:#c2d2d9; font-size:.78rem; }
-.story-references summary { cursor:pointer; }
-.story-references a { display:inline-block; margin:0 12px 5px 0; color:#a7e3e0; }
-#evo-visual-panel { scroll-margin-top:76px; }
-@media (min-width:1400px) { .solar-moment-grid { grid-template-columns:repeat(8,minmax(0,1fr)); } }
-@media (max-width:620px) { .solar-moment-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } .story-ticks { font-size:.62rem; } }
-
-.matter-inspection { margin-top:12px; padding:12px; border:1px solid #3b515c; border-radius:8px; background:#101923; color:#c5d6df; font-size:.8rem; }
-.matter-inspection[hidden] { display:none; }
-.matter-inspection-head { display:flex; justify-content:space-between; align-items:center; gap:6px 12px; flex-wrap:wrap; color:#eef4f7; }
-.matter-inspection-head label { display:inline-flex; align-items:center; gap:5px; min-height:34px; }
-.lens-controls .matter-inspection p { line-height:1.55; margin:5px 0 8px; color:#c3d1da; }
-#matter-ions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
-#matter-ions button { display:grid; min-height:64px; align-items:center; grid-template-columns:31px minmax(0,1fr); gap:3px 6px; text-align:left; font:inherit; color:#edf4f7; padding:6px; border:1px solid #4a5c69; border-radius:6px; background:#1a2833; }
-#matter-ions button:focus-visible,.matter-inspection-head input:focus-visible { outline:2px solid #9ae9db; outline-offset:2px; }
-#matter-ions button:hover { border-color:var(--ion-color); }
-.ion-key { grid-row:span 3; display:grid; place-items:center; width:28px; height:28px; background:var(--ion-color); color:#121726; font-weight:700; border-radius:50%; }
-#matter-ions small,#matter-ions em { grid-column:2; font-size:.7rem; color:#bdcdd6; font-style:normal; overflow-wrap:anywhere; }
-.matter-optics { border-top:1px solid #3b4d57; margin:10px 0 0; padding-top:8px; }
-.matter-literature { display:flex; gap:4px 13px; flex-wrap:wrap; }
-.matter-literature a { color:#a7e3de; font-size:.74rem; }
-@media(max-width:520px){ .matter-inspection{padding:9px;} .matter-inspection-head label{min-height:44px;} }
-
-#matter-render-control[hidden], .matter-inspection label[hidden], #matter-ions[hidden], .matter-texture-note[hidden] { display:none; }
-#matter-render-control > span { position:absolute; width:1px; height:1px; padding:0; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
-#matter-render { min-height:38px; max-width:100%; color:#e7eff3; background:#17232e; border:1px solid #4a6771; border-radius:6px; padding:5px 6px; font:inherit; font-size:.79rem; }
-#matter-render:focus-visible { outline:2px solid #9ae9db; outline-offset:2px; }
-.matter-texture-note { display:grid; grid-template-columns:30px 1fr; align-items:center; gap:8px; }
-.matter-texture-note i { width:27px; height:27px; border-radius:5px; border:1px solid #bdcad38a; }
-@media(max-width:520px){ #matter-render{min-height:44px;} .solar-lens-actions:has(#matter-render-control:not([hidden])) .mini-label{display:none;} }
